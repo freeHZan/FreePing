@@ -1,0 +1,19 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+*.keystore
+*.jks
+key.properties
+*.apk
+*.aab
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+*.bak
+
+# 由 assets-b64 解码生成的图标
+app/src/main/res/**/*.webp
