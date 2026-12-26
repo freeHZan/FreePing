@@ -12,8 +12,8 @@ android {
         applicationId = "com.reed.speed2"
         minSdk = 26
         targetSdk = 34
-        versionCode = 145
-        versionName = "145.0"
+        versionCode = 146
+        versionName = "146.0"
     }
 
 

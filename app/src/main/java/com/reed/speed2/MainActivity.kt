@@ -61,6 +61,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.*
@@ -98,8 +103,9 @@ var BorderC by mutableStateOf(Color.White.copy(alpha = 0.065f)) // v136 卡片�
 
 // v103 非对称圆角（网格外角圆弧/内角四方）实色面
 @Composable fun Modifier.solidCard(shape: RoundedCornerShape, surface: Color,
-                                    borderColor: Color = BorderC, base: Color = Bg): Modifier {
-    return this.background(solidColor(surface, base), shape).border(0.5.dp, borderColor, shape)
+                                    borderColor: Color = BorderC, base: Color = Bg,
+                                    borderWidth: androidx.compose.ui.unit.Dp = 0.5.dp): Modifier {
+    return this.background(solidColor(surface, base), shape).border(borderWidth, borderColor, shape)
 }
 
 fun applyPalette(light: Boolean) {
@@ -413,7 +419,7 @@ fun copy(ctx: Context, label: String, text: String) {
                 if (showSettings) {
                     AlertDialog(onDismissRequest = { showSettings = false },
                         containerColor = PopupBg, titleContentColor = OnS, textContentColor = Muted, tonalElevation = 0.dp, // v141 弹窗不透明零色调高度
-                        title = { Text("FreePing v145", fontSize = 18.sp, fontWeight = FontWeight.Bold) },
+                        title = { Text("FreePing v146", fontSize = 18.sp, fontWeight = FontWeight.Bold) },
                         text = {
                             Column(Modifier.verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -447,7 +453,7 @@ fun copy(ctx: Context, label: String, text: String) {
                                     OutlinedButton(onClick = { listOf("dns_baseline","leak_compare","station_cache").forEach { ctx.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().apply() }; Toast.makeText(ctx, "检测基线已清除", Toast.LENGTH_SHORT).show() }, modifier = Modifier.weight(1f)) { Text("清除检测基线", fontSize = 13.sp) }
                                 }
                                 Text("关于", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Accent)
-                                Text("FreePing v145 · 测速与 IP/泄漏检测。检测只在点击按钮时联网，结果为各数据源当次返回。", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+                                Text("FreePing v146 · 测速与 IP/泄漏检测。检测只在点击按钮时联网，结果为各数据源当次返回。", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
                                 SETTINGS.split("\n\n").drop(1).forEach { para ->
                                     val head = para.substringBefore("：", "")
                                     if (head.isNotEmpty() && head.length <= 8 && para.contains("：")) {
@@ -614,7 +620,7 @@ fun Engine.ipDetecting(): Boolean = leakRunning || ipInfoRunning || running
                 color = when {
                     danger -> Color(0xFFFF8A80)
                     runningState -> Color(0xFF4ADE80) // v136 运行中高亮绿字
-                    else -> Color(0xFF052010) // v136 深墨绿字高对比
+                    else -> if (LightMode) Color.White else Color(0xFF052010) // v3定稿 浅色纯白加粗/深色深墨绿
                 })
         }
     }
@@ -685,24 +691,34 @@ fun cardUploadColor(): Color = if (LightMode) Color(0xFF6366F1) else Color(0xFF8
 fun phaseColor(phase: String, running: Boolean): Color = when {
     phase.contains("取消") -> Muted // v145 取消态中性灰，浅色不再红Mbps/红指针
     phase.contains("失败") -> RedC
-    phase.contains("完成") -> if (LightMode) Color(0xFF16A34A) else Color(0xFF22C55E)
+    phase.contains("完成") -> if (LightMode) Color(0xFF15803D) else Color(0xFF16A34A) // v4完成态翠绿渐变起点
     phase.contains("上传") -> uploadColor()
     phase.contains("延迟") || phase.contains("预热") || phase.contains("探") -> Amber
-    else -> if (LightMode) Color(0xFF16A34A) else Color(0xFF22C55E)
+    else -> if (LightMode) Color(0xFF15803D) else Color(0xFF16A34A)
 }
 // v143 阶段渐变终点：下载 #22C55E→#4ADE80、上传 #60A5FA→#818CF8（终点即上传卡色）、延迟琥珀
 fun phaseGradientEnd(phase: String, running: Boolean): Color = when {
     phase.contains("取消") -> Muted // v145 取消态中性灰，浅色不再红Mbps/红指针
     phase.contains("失败") -> RedC
+    // v4根因修复：完成文案含「· 上传X站」，旧版无完成分支且上传判断在前，渐变终点误判蓝紫
+    phase.contains("完成") -> if (LightMode) Color(0xFF22C55E) else Color(0xFF86EFAC)
     phase.contains("上传") -> cardUploadColor()
     phase.contains("延迟") || phase.contains("预热") || phase.contains("探") ->
         if (LightMode) Color(0xFFD97706) else Color(0xFFF59E0B)
-    else -> if (LightMode) Color(0xFF22C55E) else Color(0xFF4ADE80)
+    else -> if (LightMode) Color(0xFF22C55E) else Color(0xFF86EFAC) // v4下载渐变#16A34A→#22C55E→#86EFAC终点
 }
 
 // v62 延迟等级唯一阈值：仪表底部状态与延迟卡等级标签共用，<150 良好、150–300 偏高、>300 较差
 fun latencyGrade(pingMs: Float): String =
     if (pingMs < 150f) "良好" else if (pingMs <= 300f) "偏高" else "较差"
+
+// v4延迟色唯一阈值（Reed要求）：延迟卡数字<80绿/80-200琥珀/>200红（脉冲环已删）；
+// 卡片评语文案仍按latencyGrade的150/300（低延迟·流畅/延迟偏高/延迟较高），仅颜色统一
+fun latencyTierColor(pingMs: Float): Color = when {
+    pingMs < 80f -> if (LightMode) Color(0xFF16A34A) else Color(0xFF22C55E)
+    pingMs <= 200f -> if (LightMode) Color(0xFFB45309) else Color(0xFFF59E0B)
+    else -> if (LightMode) Color(0xFFC2410C) else Color(0xFFF87171)
+}
 
 // v62 抖动等级唯一阈值：<15 良好、15–30 偏高、>30 较差（数值颜色与等级标签共用）
 fun jitterGrade(jitMs: Float): String =
@@ -777,9 +793,187 @@ fun conciseStatus(phase: String, running: Boolean, mb: Double, pingMs: Float? = 
 
     Row(modifier.alpha(alpha.value), verticalAlignment = Alignment.CenterVertically) {
         // v137 去状态绿点，待测/完成/测速中一致克制
-        Text(shownText, fontSize = 12.sp, color = OnS, maxLines = 1,
+        Text(shownText, fontSize = 11.sp, color = Muted.copy(alpha = 0.82f), // v8盘内极淡小字 maxLines = 1, letterSpacing = (-0.3).sp,
             softWrap = false, overflow = TextOverflow.Clip,
-            style = TextStyle(fontFeatureSettings = "tnum")) // v143 路数/MB等宽防抖
+            style = TextStyle(fontFeatureSettings = "tnum")) // v5小字收窄；路数/MB等宽防抖
+    }
+}
+
+// v4 4场景评分条：基于真实测速结果计算（不写死假分），完成态淡入，点击弹瓶颈说明
+data class SceneScore(val name: String, val icon: String, val score: Int, val word: String, val reason: String)
+fun sceneScores(down: Float, up: Float, ping: Float, jitter: Float): List<SceneScore> {
+    // v5评分口径对齐延迟色档（<80绿/80-200琥珀/>200红）：延迟192只到琥珀档不再判红；
+    // 各场景加权取整（不再单项瓶颈min一票否决），抖动49不再把游戏/通话直接打红
+    fun latS() = when { ping < 60f -> 5; ping < 100f -> 4; ping <= 200f -> 3; ping <= 300f -> 2; else -> 1 }
+    fun jitS() = when { jitter < 8f -> 5; jitter < 15f -> 4; jitter < 30f -> 3; jitter < 60f -> 2; else -> 1 }
+    fun downS() = when { down >= 100f -> 5; down >= 50f -> 4; down >= 25f -> 3; down >= 10f -> 2; else -> 1 }
+    fun upS() = when { up >= 20f -> 5; up >= 10f -> 4; up >= 5f -> 3; up >= 2f -> 2; else -> 1 }
+    val pingTxt = "延迟 ${ping.toInt()} ms"; val jitTxt = "抖动 ${jitter.toInt()} ms"
+    val downTxt = "下载 ${String.format(java.util.Locale.US, "%.1f", down)} Mbps"
+    val upTxt = "上传 ${String.format(java.util.Locale.US, "%.1f", up)} Mbps"
+    fun wavg(vararg parts: Pair<Int, Float>): Int =
+        kotlin.math.round(parts.sumOf { it.first * it.second.toDouble() }).toInt().coerceIn(1, 5)
+    val web = wavg(latS() to 0.6f, downS() to 0.4f)
+    val game = wavg(latS() to 0.6f, jitS() to 0.4f)
+    val video = wavg(downS() to 0.8f, jitS() to 0.2f)
+    val call = wavg(upS() to 0.35f, latS() to 0.30f, jitS() to 0.20f, downS() to 0.15f)
+    fun reason(score: Int, vararg parts: Pair<Int, String>): String {
+        val worst = parts.minByOrNull { it.first }!!
+        return if (score >= 4) parts.joinToString(" · ") { it.second }
+               else worst.second + if (worst.second.startsWith("延迟") || worst.second.startsWith("抖动")) " 偏高" else " 偏低"
+    }
+    return listOf(
+        SceneScore("网页", "web", web,
+            when (web) { 5 -> "极快"; 4 -> "流畅"; 3 -> "尚可"; else -> "偏慢" },
+            reason(web, latS() to pingTxt, downS() to downTxt)),
+        SceneScore("游戏", "game", game,
+            when (game) { 5, 4 -> "流畅"; 3 -> "尚可"; 2 -> "偏高"; else -> "卡顿" },
+            reason(game, latS() to pingTxt, jitS() to jitTxt)),
+        SceneScore("视频", "video", video,
+            when (video) { 5, 4 -> "4K"; 3 -> "1080p"; 2 -> "720p"; else -> "偏卡" },
+            reason(video, downS() to downTxt, jitS() to jitTxt)),
+        SceneScore("通话", "call", call,
+            when (call) { 5 -> "清晰"; 4, 3 -> "尚可"; 2 -> "偏弱"; else -> "易卡" },
+            reason(call, upS() to upTxt, latS() to pingTxt, jitS() to jitTxt))
+    )
+}
+
+// v4场景图标：Reed精确SVG几何1:1（viewBox36x28），currentColor=主题色，鼠标描边=背景色
+@Composable fun SceneIcon(kind: String, col: Color, accent: Color) {
+    Canvas(Modifier.size(32.dp, 24.9.dp)) {
+        val u = size.width / 36f
+        fun o(x: Float, y: Float) = Offset(x * u, y * u)
+        fun st(w: Float) = Stroke(w * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        fun frame() {
+            drawRoundRect(col.copy(alpha = 0.08f), o(2.5f,3.5f), Size(31f*u,21f*u), androidx.compose.ui.geometry.CornerRadius(3.2f*u))
+            drawRoundRect(col, o(2.5f,3.5f), Size(31f*u,21f*u), androidx.compose.ui.geometry.CornerRadius(3.2f*u), style = st(1.8f))
+        }
+        when (kind) {
+            "web" -> {
+                frame()
+                drawLine(col.copy(alpha = 0.55f), o(2.5f,9f), o(33.5f,9f), 1.4f*u, StrokeCap.Round)
+                listOf(6.2f,9.6f,13f).forEach { drawCircle(col, 1f*u, o(it,6.2f)) }
+                drawRoundRect(col.copy(alpha = 0.24f), o(6.5f,12.5f), Size(8.5f*u,8f*u), androidx.compose.ui.geometry.CornerRadius(1.6f*u))
+                drawLine(col.copy(alpha = 0.45f), o(17.8f,13f), o(29f,13f), 1.6f*u, StrokeCap.Round)
+                val cur = Path().apply { moveTo(20.2f*u,14.5f*u); lineTo(20.2f*u,23.2f*u); lineTo(22.9f*u,20.8f*u)
+                    lineTo(25.1f*u,24.4f*u); lineTo(26.9f*u,23.3f*u); lineTo(24.7f*u,19.7f*u); lineTo(28.1f*u,19.5f*u); close() }
+                drawPath(cur, col); drawPath(cur, Bg, style = st(1f))
+            }
+            "game" -> {
+                val pad = Path().apply {
+                    moveTo(10.2f*u,6f*u); lineTo(25.8f*u,6f*u)
+                    cubicTo(29.8f*u,6f*u,32.8f*u,9.2f*u,33.4f*u,13.8f*u); lineTo(34.1f*u,19.2f*u)
+                    cubicTo(34.5f*u,22.3f*u,32.1f*u,24.6f*u,29.4f*u,24.1f*u)
+                    cubicTo(27.7f*u,23.8f*u,26.2f*u,22.4f*u,24.8f*u,20.5f*u)
+                    cubicTo(23.9f*u,19.3f*u,22.6f*u,18.8f*u,21.1f*u,18.8f*u); lineTo(14.9f*u,18.8f*u)
+                    cubicTo(13.4f*u,18.8f*u,12.1f*u,19.3f*u,11.2f*u,20.5f*u)
+                    cubicTo(9.8f*u,22.4f*u,8.3f*u,23.8f*u,6.6f*u,24.1f*u)
+                    cubicTo(3.9f*u,24.6f*u,1.5f*u,22.3f*u,1.9f*u,19.2f*u); lineTo(2.6f*u,13.8f*u)
+                    cubicTo(3.2f*u,9.2f*u,6.2f*u,6f*u,10.2f*u,6f*u); close() }
+                drawPath(pad, col.copy(alpha = 0.08f)); drawPath(pad, col, style = st(1.8f))
+                drawLine(col, o(10.8f,10.2f), o(10.8f,15.4f), 2f*u, StrokeCap.Round)
+                drawLine(col, o(8.2f,12.8f), o(13.4f,12.8f), 2f*u, StrokeCap.Round)
+                listOf(24.5f to 10.8f, 27.2f to 12.8f, 24.5f to 14.8f, 21.8f to 12.8f)
+                    .forEach { drawCircle(col, 1.2f*u, o(it.first, it.second)) }
+            }
+            "video" -> {
+                frame()
+                val tri = Path().apply { moveTo(14.4f*u,8.3f*u); lineTo(23.4f*u,13.4f*u); lineTo(14.4f*u,18.5f*u); close() }
+                drawPath(tri, col)
+                drawLine(col.copy(alpha = 0.32f), o(6.5f,20.6f), o(29.5f,20.6f), 1.6f*u, StrokeCap.Round)
+                drawLine(col, o(6.5f,20.6f), o(17.2f,20.6f), 1.8f*u, StrokeCap.Round)
+                drawCircle(col, 1.8f*u, o(17.2f,20.6f))
+            }
+            else -> {
+                frame()
+                drawCircle(col, 3.4f*u, o(14.2f,11.6f))
+                val body = Path().apply { moveTo(7.8f*u,22.8f*u)
+                    cubicTo(8.3f*u,18.4f*u,10.8f*u,16.4f*u,14.2f*u,16.4f*u)
+                    cubicTo(17.6f*u,16.4f*u,20.1f*u,18.4f*u,20.6f*u,22.8f*u); close() }
+                drawPath(body, col)
+                drawRoundRect(col.copy(alpha = 0.12f), o(22.8f,6.2f), Size(7.8f*u,9.2f*u), androidx.compose.ui.geometry.CornerRadius(1.6f*u))
+                drawRoundRect(col, o(22.8f,6.2f), Size(7.8f*u,9.2f*u), androidx.compose.ui.geometry.CornerRadius(1.6f*u), style = st(1.3f))
+                drawCircle(col.copy(alpha = 0.7f), 1.3f*u, o(26.7f,9.7f))
+                val mini = Path().apply { moveTo(24.2f*u,14.6f*u)
+                    cubicTo(24.5f*u,12.7f*u,25.4f*u,11.9f*u,26.7f*u,11.9f*u)
+                    cubicTo(28f*u,11.9f*u,28.9f*u,12.7f*u,29.2f*u,14.6f*u); close() }
+                drawPath(mini, col.copy(alpha = 0.7f))
+            }
+        }
+    }
+}
+@Composable fun SceneStrip(e: Engine, dialog: (Pair<String, String>) -> Unit) {
+    val phase = e.phaseText.text
+    val done = !e.running && phase.contains("完成")
+    var selected by remember { mutableStateOf<Pair<String, String>?>(null) }
+    LaunchedEffect(done) { selected = null }
+    // v7场景三态（Reed：5点不能是摆设、没测不能显示上次分冒充）：
+    // 未测=图标+5点全暗无点亮；测速中=5点流动波；测完=按本次真实结果阈值点亮分数与颜色
+    val down = e.downText.text.toFloatOrNull(); val up = e.upText.text.toFloatOrNull()
+    val ping = e.pingText.text.toFloatOrNull(); val jitter = e.jitterText.text.toFloatOrNull()
+    val scores: List<SceneScore>? = if (done && down != null && up != null && ping != null && jitter != null)
+        sceneScores(down, up, ping, jitter) else null
+    val running = e.running
+    // 测速中流动波相位（0..1循环，5点依次点亮呼吸；减少动态时静态半亮）
+    val wave: State<Float> = rememberInfiniteTransition(label = "sceneWave").animateFloat(0f, 1f,
+        infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart), label = "sceneWavePhase")
+    val neutral = listOf("网页" to "web", "游戏" to "game", "视频" to "video", "通话" to "call")
+    Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically) {
+            neutral.forEachIndexed { idx, (name, icon) ->
+                val sc = scores?.getOrNull(idx)
+                // v5染色与卡片同档：>=4冷静主色 / 3琥珀 / <=2珊瑚红（浅色加深）；上次/中性降透明
+                val baseCol = when {
+                    sc == null -> Muted // 未测/测速中中性色，不冒充评分色
+                    sc.score >= 4 -> if (LightMode) Color(0xFF1E293B) else Color(0xFFE2E8F0)
+                    sc.score == 3 -> if (LightMode) Color(0xFFB45309) else Color(0xFFF59E0B)
+                    else -> if (LightMode) Color(0xFFDC2626) else Color(0xFFF87171) }
+                val iconCol = baseCol.copy(alpha = when { sc != null -> 0.92f; running -> 0.70f; else -> 0.32f }) // v7未测全暗
+                val bubble = if (sc != null) "${sc.name} ${sc.score}/5 · ${sc.reason}"
+                    else if (running) "$name · 测速中，完成后显示评分"
+                    else "$name · 尚未测速，测完显示评分"
+                Box(Modifier.clip(RoundedCornerShape(10.dp))
+                    .semantics { contentDescription = "$name ${sc?.word ?: if (running) "测速中" else "未测速"}" }
+                    .clickable { selected = if (selected?.first == name) null else name to bubble }
+                    .padding(horizontal = 10.dp, vertical = 1.dp),
+                    contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        SceneIcon(icon, iconCol, iconCol)
+                        Spacer(Modifier.height(3.dp))
+                        // v7评分点三态：测完点亮数=分数（同档色）；测速中流动波依次点亮；
+                        // 未测5点全暗（极淡灰、无点亮），绝不显示上次分
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            repeat(5) { i ->
+                                val dotCol = when {
+                                    sc != null && i < sc.score -> baseCol.copy(alpha = 0.95f)
+                                    running -> {
+                                        // 波峰沿5点流动（图标间错相），alpha 0.15..0.9呼吸
+                                        val ph = (wave.value + idx * 0.12f) % 1f
+                                        val d = kotlin.math.abs(ph * 6f - (i + 0.5f))
+                                        Accent.copy(alpha = (0.90f - d * 0.38f).coerceIn(0.15f, 0.90f))
+                                    }
+                                    else -> Muted.copy(alpha = if (LightMode) 0.22f else 0.18f)
+                                }
+                                Box(Modifier.size(4.5.dp).clip(CircleShape).background(dotCol))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // 点击悬浮气泡：图标上方居中浮层，再点同一图标关闭
+        selected?.let { (_, text) ->
+            Box(Modifier.align(Alignment.TopCenter).offset(y = (-40).dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (LightMode) Color.White else Color(0xFF1C2429))
+                .border(0.5.dp, BorderC, RoundedCornerShape(10.dp))
+                .clickable { selected = null }
+                .padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Text(text, fontSize = 13.sp, color = OnS, maxLines = 1, softWrap = false,
+                    style = TextStyle(fontFeatureSettings = "tnum"))
+            }
+        }
     }
 }
 
@@ -789,11 +983,121 @@ fun conciseStatus(phase: String, running: Boolean, mb: Double, pingMs: Float? = 
     var svcOpen by remember { mutableStateOf(false) } // v28 服务检测默认折叠摘要
     val phase = e.phaseText.text
     val pc = phaseColor(phase, e.running)
+    // 曲线试版v2 实时采样：v1 曲线只吃同节点历史，独立包无历史打开即无曲线（Reed 真机反馈）。
+    // 改从引擎已有的 gauge.mb（正式下载/上传每100ms更新的累计MB）求区间速率，EMA平滑后
+    // 每150ms一点、保留最近36点；不改 Engine 与测速逻辑。测完保留本次曲线，下一轮开始清零。
+    var downLive by remember { mutableStateOf<List<Float>>(emptyList()) }
+    var upLive by remember { mutableStateOf<List<Float>>(emptyList()) }
+    LaunchedEffect(e.running) {; if (e.running) { downLive = emptyList(); upLive = emptyList() } }
+    val liveKind = when {
+        e.running && !phase.contains("探") && !phase.contains("选站") && phase.contains("下载") -> "down"
+        e.running && !phase.contains("探") && !phase.contains("选站") && phase.contains("上传") -> "up"
+        else -> null
+    }
+    LaunchedEffect(liveKind) {
+        val kind = liveKind ?: return@LaunchedEffect
+        // 阶段一开始先种两个零点：曲线区立刻有线，随后采样点生长，不等历史
+        if (kind == "down") { if (downLive.isEmpty()) downLive = listOf(0f, 0f) }
+        else if (upLive.isEmpty()) upLive = listOf(0f, 0f)
+        var lastMb = e.gauge.mb
+        var lastT = System.nanoTime()
+        var ema: Float? = null
+        while (true) {
+            delay(150)
+            // 阶段已切走（如下载->上传选站/正式上传，引擎会把 gauge.mb 清零）就停，
+            // 不把清零误判成切站重测而清掉已测完的曲线（取消与引擎清零有竞态）
+            val ph = e.phaseText.text
+            val stillKind = e.running && !ph.contains("探") && !ph.contains("选站") &&
+                if (kind == "down") ph.contains("下载") else ph.contains("上传")
+            if (!stillKind) return@LaunchedEffect
+            val now = System.nanoTime()
+            if ((now - lastT) / 1e9 < 0.1) continue // 最小采样间隔护栏：防连跑两次 ΔMB=0 造出假 dip
+            val mb = e.gauge.mb
+            val dt = ((now - lastT) / 1e9).coerceIn(0.12, 0.5) // 钳制防 UI 卡顿把区间速率算出尖峰
+            if (mb < lastMb - 0.001) { // 切站重测 mb 清零：本阶段曲线重起，不串上一站
+                ema = null
+                if (kind == "down") downLive = listOf(0f, 0f) else upLive = listOf(0f, 0f)
+                lastMb = mb; lastT = now; continue
+            }
+            if (dt <= 0.0) continue
+            val inst = ((mb - lastMb) * 8.0 / dt).toFloat() // MB差 -> Mbps 区间速率
+            lastMb = mb; lastT = now
+            if (inst.isFinite() && inst >= 0f) {
+                // v4毛刺根因：累计MB按分片完成跳增，150ms区间速率锯齿远超EMAα0.3滤除能力；
+                // 先钳制尖峰（相对EMA的2.2倍/绝对+60封顶）再EMA，展示层再做中值+滑动平均
+                val capped = if (ema == null) inst else inst.coerceAtMost(maxOf(ema!! * 2.2f, ema!! + 60f))
+                val v = if (ema == null) capped else ema!! * 0.70f + capped * 0.30f
+                ema = v
+                if (kind == "down") downLive = (downLive + v).takeLast(36)
+                else upLive = (upLive + v).takeLast(36)
+            }
+        }
+    }
+    // v6阶段收尾修尾（真机路径）：引擎收尾/切阶段期间累计MB停增，采样器会喂入数个近0衰减点，
+    // 旧版只补一个最终点，展示层中值+滑动平均把末端压回近0（下载80.6曲线末端掉0）。
+    // 修法：阶段结束先修剪尾部<最终值40%的衰减样本，再补最终值作末点，曲线严格落最终速率
+    fun trimTailTo(list: List<Float>, finalV: Float): List<Float> {
+        var l = list
+        if (l.isNotEmpty() && kotlin.math.abs(l.last() - finalV) < 0.05f) l = l.dropLast(1)
+        while (l.size > 4 && l.last() < finalV * 0.4f) l = l.dropLast(1)
+        return (l + finalV).takeLast(36)
+    }
+    LaunchedEffect(phase, e.downText.text, e.upText.text) {
+        val fd = e.downText.text.toFloatOrNull()
+        if (fd != null && downLive.size >= 2 && !phase.contains("下载")) {
+            val fixed = trimTailTo(downLive, fd)
+            if (fixed != downLive) downLive = fixed
+        }
+        val fu = e.upText.text.toFloatOrNull()
+        if (fu != null && upLive.size >= 2 && phase.contains("完成")) {
+            val fixed = trimTailTo(upLive, fu)
+            if (fixed != upLive) upLive = fixed
+        }
+    }
+    // v3 历史提升到 SpeedPage 层：四卡差值与表盘幽灵三角共用同口径（同模式同节点）
+    val histAll = parseHistory(e.historyText.text) // 新→旧
+    val curModeAll = e.modeText.text.substringBefore(" · 下载切").trim()
+    val sameHistAll = if (curModeAll.isEmpty() || curModeAll.contains("选节点")) emptyList()
+        else histAll.filter { it.node == curModeAll }
+    // 幽灵三角基准=同口径上次下载；无同口径历史不显示（Reed强调）。完成态首条即本次则取第二条
+    val ghostBaseline: Float? = run {
+        val vals = sameHistAll.mapNotNull { it.down }
+        val cur = e.downText.text.toFloatOrNull()
+        if (!e.running && cur != null && vals.isNotEmpty() && kotlin.math.abs(vals[0] - cur) < 0.05f)
+            vals.getOrNull(1) else vals.getOrNull(0)
+    }
+    // v5数值同源：圆心/卡片/弧共用同一动画展示值同一节拍（旧版圆心走表盘300ms动画、
+    // 卡片显引擎原文，测下载137.1 vs 131.0、完成182.5 vs 183.3）；完成态吸附最终值严格相等
+    val completedPhase = !e.running && phase.contains("完成")
+    val downPhase = e.running && !phase.contains("探") && phase.contains("下载")
+    val upPhase = e.running && !phase.contains("探") && phase.contains("上传")
+    val downTarget = if (downPhase) e.gauge.speed.toFloat()
+        else e.downText.text.toFloatOrNull() ?: 0f
+    val upTarget = if (upPhase) e.gauge.speed.toFloat()
+        else e.upText.text.toFloatOrNull() ?: 0f
+    val downShown = remember { Animatable(downTarget) }
+    val upShown = remember { Animatable(upTarget) }
+    LaunchedEffect(downTarget, completedPhase) {
+        if (completedPhase || !e.running) downShown.snapTo(downTarget)
+        else downShown.animateTo(downTarget, tween(300, easing = FastOutSlowInEasing))
+    }
+    LaunchedEffect(upTarget, completedPhase) {
+        if (completedPhase || !e.running) upShown.snapTo(upTarget)
+        else upShown.animateTo(upTarget, tween(300, easing = FastOutSlowInEasing))
+    }
+    fun fmtShown(v: Float) = String.format(java.util.Locale.US, "%.1f", v)
+    val ghostReached = ghostBaseline != null && (
+        (e.running && phase.contains("下载") && !phase.contains("探") && e.gauge.speed >= ghostBaseline) ||
+        (!phase.contains("下载") && (e.downText.text.toFloatOrNull() ?: -1f) >= ghostBaseline &&
+            (e.running || phase.contains("完成"))))
     // v15 状态改仪表盘内小字，不再单独占一行，腾出的空间继续全给仪表盘；
     // 固定项约 308dp（胶囊行40+按钮60+2x2卡154+间距54），余量全给仪表盘，封顶336且不超可用宽度保呼吸边
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val fs110 = androidx.compose.ui.platform.LocalDensity.current.fontScale
-    val gaugeSize = (minOf((maxHeight - if (LightMode) 274.dp else 268.dp).coerceIn(230.dp, 346.dp), maxWidth) - ((fs110 - 1f).coerceAtLeast(0f) * 170f).dp).coerceAtLeast(210.dp) // v110 大字体表盘预留收缩（封顶后扣），首屏四卡不被截
+    // v7表盘放大（真机太小根因：旧公式 maxHeight-220 再封顶380、又扣大字体170，
+    // 与 weight 区实际高度双重收缩，850dp预览弧径仅~255dp）。现尺寸只受可用宽与
+    // weight 区实际高约束（见下方 gaugeBlock 调用 +34dp 裁空区），不再预留双扣
+    val gaugeSize = minOf(maxWidth, 400.dp)
     // v100 横屏断点：宽>高为横屏；平板横屏(高>=600)与手机横屏(高<600)同走左右分栏，表盘按高度缩放
     val land = maxWidth > maxHeight
     val shortLand = maxHeight < 350.dp
@@ -822,17 +1126,29 @@ fun conciseStatus(phase: String, running: Boolean, mb: Double, pingMs: Float? = 
         // v15 状态小字叠加在 Mbps/速度曲线下方的盘内空位：无底色无边框，不横切弧线，
         // 位置避开 0/1000 刻度与低速区指针；文案精简到单行完整显示，不用省略号。
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-          Box(Modifier.width(gs)) {
+          // v8裁掉画布底部空区52dp（状态字已入盘内、弧尾以下无内容）：布局高 gs-52，
+          // 省下高度还给 weight 区使表盘本体放大；画布仍 gs 见方顶对齐绘制
+          Box(Modifier.width(gs).height((gs - 52.dp).coerceAtLeast(120.dp))) { // v8状态字入盘，底部空区再裁18dp场景条上移
             // v91 下载→上传过渡：选站/延迟阶段表盘目标回 0，指针自然回位停顿，颜色渐变到上传浅紫蓝，上传从 0 对应起步
             val gaugeReturning = e.running && (phase.contains("选站") || phase.contains("探") || phase.contains("延迟"))
-            DynamicSpeedGauge(speedMbps = if (gaugeReturning) 0f else e.gauge.speed.toFloat(), testing = e.gauge.testing,
-                stageColor = pc, stageGradientEnd = phaseGradientEnd(phase, e.running), reducedMotion = breath.reducedMotion,
-                centerConclusion = if (!e.running && phase.contains("完成"))
-                    speedConclusion(e.downText.text.toFloatOrNull(), e.upText.text.toFloatOrNull(), e.pingText.text.toFloatOrNull()) else null,
-                modifier = Modifier.fillMaxWidth().height(gs))
+            // v4完成态严格落最终下载值：不依赖gauge.speed残留（上传末值/动画未走完都会错位），
+            // 直接取downText最终下载，弧/端点/圆心数字同源，超过上次亮点必越过绿三角
+            val completed = !e.running && phase.contains("完成")
+            val gaugeSpeed = when {
+                gaugeReturning -> 0f
+                upPhase -> upShown.value
+                else -> downShown.value // v5与卡片同一展示值；完成态已吸附最终下载
+            }
             val (statusKey, statusText) = conciseStatus(phase, e.running, e.gauge.mb, e.pingText.text.toFloatOrNull())
-            GaugeStatus(statusText, pc, statusKey,
-                Modifier.align(Alignment.BottomCenter).padding(bottom = gs * 0.135f))
+            DynamicSpeedGauge(speedMbps = gaugeSpeed, testing = e.gauge.testing,
+                stageColor = pc, stageGradientEnd = phaseGradientEnd(phase, e.running), reducedMotion = breath.reducedMotion,
+                pingMs = e.pingText.text.toFloatOrNull(), pulseRunning = e.running,
+                pulseCompleted = !e.running && phase.contains("完成"),
+                scanning = e.running && phase.contains("延迟"),
+                ghostBaseline = if (e.running || completed) ghostBaseline else null, ghostReached = ghostReached, exactDisplay = true, // v7未测不显幽灵三角
+                centerConclusion = null, // v4圆心改最终下载大数字+Mbps（设置无单位切换，不加假开关）
+                statusText = statusText, statusKey = statusKey, // v9状态小字在0/1000刻度下方
+                modifier = Modifier.fillMaxWidth().requiredHeight(gs)) // v7 requiredHeight防裁空区把表盘本体压小
           }
         }
     }
@@ -845,11 +1161,8 @@ fun conciseStatus(phase: String, running: Boolean, mb: Double, pingMs: Float? = 
         val downActive = e.running && !probing && phase.contains("下载")
         val upActive = e.running && !probing && phase.contains("上传")
         // v28 四卡补缺：下载/上传 vs 上次差值 + 最近10次迷你折线；延迟/抖动等级标签+数值绿黄红
-        val hist = parseHistory(e.historyText.text) // 新→旧
-        // v30 差值只和同模式/同节点上次比：跨模式（如国内 vs 代理）隐藏，不误导成进步
-        val curMode = e.modeText.text.substringBefore(" · 下载切").trim()
-        val sameHist = if (curMode.isEmpty() || curMode.contains("选节点")) emptyList()
-            else hist.filter { it.node == curMode }
+        val hist = histAll // v3 历史已提升至 SpeedPage 层共用
+        val sameHist = sameHistAll
         fun prevOf(curText: String, pick: (HistEntry) -> Float?): Float? {
             val cur = curText.toFloatOrNull() ?: return null
             val vals = sameHist.mapNotNull(pick)
@@ -857,25 +1170,38 @@ fun conciseStatus(phase: String, running: Boolean, mb: Double, pingMs: Float? = 
             return if (vals.isNotEmpty() && kotlin.math.abs(vals[0] - cur) < 0.05f)
                 vals.getOrNull(1) else vals.getOrNull(0)
         }
-        val downSpark = sameHist.reversed().takeLast(10).mapNotNull { it.down }
-        val upSpark = sameHist.reversed().takeLast(10).mapNotNull { it.up }
+        // 曲线试版v2：未测速打开时同节点无历史则退到最近历史（只供曲线，差值仍只比同节点）；
+        // 本次测速已有实时采样则曲线显示实时/本次，优先于历史
+        // v7未测/重测清空：曲线只显本次实时采样（测完保留本次），绝不回退旧历史线冒充；
+        // 无本次采样=空态淡虚线底轨（Reed真机未测残留旧曲线）
+        val downSpark = if (downLive.size >= 2) downLive else emptyList()
+        val upSpark = if (upLive.size >= 2) upLive else emptyList()
         // v61 完成态迷你折线必须完整描到末点：完成即强制完整，动画中断/重组不留半截
         val sparkComplete = !e.running && phase.contains("完成")
+        // v6下载阶段先于整轮完成：上传进行中下载曲线已是最终态，修尾/完整描绘按阶段判不按整轮
+        val downSparkComplete = e.downText.text.toFloatOrNull() != null && !downActive
         Row(horizontalArrangement = Arrangement.spacedBy(CardGap)) { // v103 四卡横距与纵距统一 CardGap
             // v61 下载/上传卡数值与仪表中心同值：都显示引擎同一平均值原文，不各自跑动画滞后
-            Metric("↓", "下载速度", e.downText.text, "Mbps", Green, downActive, e.running, Modifier.weight(1f), breath,
-                delta = prevOf(e.downText.text) { it.down }, spark = if (e.downText.text.any { it.isDigit() }) downSpark else emptyList(), sparkColor = Color(0xFF22C55E), reserveDelta = true, minH = 88,
-                deltaStatus = when { downActive -> "测量中"; e.running && e.downText.text.toFloatOrNull() != null -> "已完成"; else -> "待测量" },
-                exactValue = true, sparkComplete = sparkComplete, shape = gridCardShape(0, 0, 2, 2))
-            Metric("↑", "上传速度", e.upText.text, "Mbps", cardUploadColor(), upActive, e.running, Modifier.weight(1f), breath,
-                delta = prevOf(e.upText.text) { it.up }, spark = if (e.upText.text.any { it.isDigit() }) upSpark else emptyList(), sparkColor = cardUploadColor(), reserveDelta = true, minH = 88,
-                deltaStatus = when { upActive -> "测量中"; e.running && e.upText.text.toFloatOrNull() != null -> "已完成"; else -> "待测量" },
-                exactValue = true, sparkComplete = sparkComplete, shape = gridCardShape(0, 1, 2, 2))
+            Metric("↓", "下载速度", if (e.downText.text.toFloatOrNull() != null || downPhase) fmtShown(downShown.value) else e.downText.text, "Mbps", Green, downActive, e.running, Modifier.weight(1f), breath,
+                delta = prevOf(e.downText.text) { it.down }, spark = downSpark,
+                sparkColor = if (LightMode) Color(0xFF16A34A) else Color(0xFF22C55E),
+                reserveDelta = true, minH = 126, sparkLive = downLive.size >= 2, sparkActive = downActive,
+                deltaStatus = when { downActive -> "测量中"; e.downText.text.toFloatOrNull() != null -> "已完成"; else -> "待测量" },
+                exactValue = true, sparkComplete = downSparkComplete,
+                sparkEnd = if (downActive || e.downText.text.toFloatOrNull() != null) downShown.value else null,
+                shape = gridCardShape(0, 0, 2, 2))
+            Metric("↑", "上传速度", if (e.upText.text.toFloatOrNull() != null || upPhase) fmtShown(upShown.value) else e.upText.text, "Mbps", cardUploadColor(), upActive, e.running, Modifier.weight(1f), breath,
+                delta = prevOf(e.upText.text) { it.up }, spark = upSpark, sparkColor = cardUploadColor(),
+                reserveDelta = true, minH = 126, sparkLive = upLive.size >= 2, sparkActive = upActive,
+                deltaStatus = when { upActive -> "测量中"; e.upText.text.toFloatOrNull() != null -> "已完成"; else -> "待测量" },
+                exactValue = true, sparkComplete = sparkComplete,
+                sparkEnd = if (upActive || e.upText.text.toFloatOrNull() != null) upShown.value else null,
+                shape = gridCardShape(0, 1, 2, 2))
         }
         val pingV = e.pingText.text.toFloatOrNull()
         val jitV = e.jitterText.text.toFloatOrNull()
         val pingGrade = pingV?.let { latencyGrade(it) } // v62 与仪表底部状态共用同一阈值函数，颜色随等级
-        val pingCol = when (pingGrade) { "良好" -> CyberGreen; "偏高" -> Amber; "较差" -> if (LightMode) Color(0xFFA3302B) else Color(0xFFE57373); else -> OnS }
+        val pingCol = pingV?.let { latencyTierColor(it) } ?: OnS // v4延迟色80/200阈值
         val jitGrade = jitV?.let { jitterGrade(it) } // v62 抖动数值颜色与等级标签共用同一阈值函数
         val jitCol = when (jitGrade) { "良好" -> CyberGreen; "偏高" -> Amber; "较差" -> if (LightMode) Color(0xFFA3302B) else Color(0xFFE57373); else -> OnS }
         // v49 抖动徽章防闪跳：延迟阶段用迟滞阈值（15/30ms 边界附近不来回跳）+ 800ms 防抖，
@@ -900,12 +1226,12 @@ fun conciseStatus(phase: String, running: Boolean, mb: Double, pingMs: Float? = 
         }
         Row(horizontalArrangement = Arrangement.spacedBy(CardGap)) { // v103 四卡横距与纵距统一 CardGap
             Metric("clock", "网络延迟", e.pingText.text, "ms", pingCol, latencyActive, e.running, Modifier.weight(1f), breath,
-                plainGrey = true, activeColor = Amber, decimals = 0, valueColor = pingCol, minH = 80,
+                plainGrey = true, activeColor = Amber, decimals = 0, valueColor = pingCol, minH = 72,
                 iconColor = if (LightMode) Color(0xFFB45309) else Color(0xFFFBBF24),
                 statusText = when (pingGrade) { "良好" -> "低延迟 · 流畅"; "偏高" -> "延迟偏高"; "较差" -> "延迟较高"; else -> if (latencyActive) "测量中" else "待测量" },
                 exactValue = true, shape = gridCardShape(1, 0, 2, 2)) // v91 四卡与表盘同步真实值，不跑数字动画滞后
             Metric("activity", "网络抖动", e.jitterText.text, "ms", jitCol, latencyActive, e.running, Modifier.weight(1f), breath,
-                plainGrey = true, activeColor = CyberGreen, decimals = 0, valueColor = jitCol, minH = 80,
+                plainGrey = true, activeColor = CyberGreen, decimals = 0, valueColor = jitCol, minH = 72,
                 iconColor = if (LightMode) Color(0xFF0891B2) else Color(0xFF22D3EE),
                 statusText = when (shownJitGrade) { "良好" -> "稳定性良好"; "偏高" -> "略有波动"; "较差" -> "波动较大"; else -> if (latencyActive) "测量中" else "待测量" },
                 exactValue = true, shape = gridCardShape(1, 1, 2, 2))
@@ -1025,6 +1351,7 @@ fun conciseStatus(phase: String, running: Boolean, mb: Double, pingMs: Float? = 
             Column(Modifier.weight(1f).fillMaxHeight().scrollFade(rightScroll).verticalScroll(rightScroll)
                 .padding(bottom = SCROLL_BOTTOM_PAD), verticalArrangement = Arrangement.spacedBy(CardGap)) {
                 if (shortLand) chipBlock()
+                SceneStrip(e, dialog)
                 metricsBlock()
                 svcBlock()
                 hintBlock()
@@ -1052,16 +1379,17 @@ fun conciseStatus(phase: String, running: Boolean, mb: Double, pingMs: Float? = 
                 chipBlock()
                 BoxWithConstraints(Modifier.fillMaxWidth().weight(1f),
                     contentAlignment = Alignment.BottomCenter) {
-                    gaugeBlock(minOf(gaugeSize, maxHeight, maxWidth))
+                    // v7负Spacer不生效（高度被钳0）是旧版空截来源之一，已删；
+                    // 表盘布局高=gs-52裁空区，故 gs 可比 weight 区高52dp
+                    gaugeBlock(minOf(gaugeSize, maxHeight + 26.dp, maxWidth)) // v7原公式不动（Reed:其他不要动），表盘尺寸=v7
                 }
-                Spacer(Modifier.height(6.dp))
+                SceneStrip(e, dialog) // 4场景评分条三态（高度恒定不跳布局）
                 metricsBlock()
             }
         } else {
             chipBlock()
-            Spacer(Modifier.height(4.dp))
             gaugeBlock(gaugeSize)
-            Spacer(Modifier.height(6.dp))
+            SceneStrip(e, dialog)
             metricsBlock()
         }
         if (LightMode) Spacer(Modifier.height(4.dp))
@@ -1078,25 +1406,27 @@ fun conciseStatus(phase: String, running: Boolean, mb: Double, pingMs: Float? = 
 @Composable fun Metric(icon: String, label: String, value: String, unit: String, color: Color, active: Boolean, running: Boolean, mod: Modifier, breath: Breath? = null, plainGrey: Boolean = false, activeColor: Color = color,
                         delta: Float? = null, spark: List<Float> = emptyList(), sparkColor: Color = CyberGreen, reserveDelta: Boolean = false,
                         grade: String? = null, gradeColor: Color = Muted, valueColor: Color? = null, decimals: Int = 1, labelSize: Float = 13f,
-                        exactValue: Boolean = false, sparkComplete: Boolean = false, minH: Int = 84,
+                        exactValue: Boolean = false, sparkComplete: Boolean = false, sparkLive: Boolean = false, sparkActive: Boolean = false, sparkEnd: Float? = null, minH: Int = 84,
                         iconColor: Color? = null, statusText: String? = null, deltaStatus: String? = null,
                         shape: RoundedCornerShape = RoundedCornerShape(16.dp)) { // v103 网格拼合圆角由位置决定
     // v96 四卡激活态：暗底+10%微染色+1dp亮色描边+轻呼吸，不整块实色；
     // 测速中其余卡底色压暗+整体变暗
-    val dim by animateFloatAsState(if (running && !active) 0.72f else 1f, tween(350), label = "mdim") // v143 非活跃卡压暗回调0.72保可读
+    val dim by animateFloatAsState(if (running && !active) 0.65f else 1f, tween(350), label = "mdim") // v4定稿非活跃卡压暗0.65，活跃卡100%
     val cardBg by animateColorAsState(
         when {
-            active -> lerp(CardC, activeColor, 0.10f) // v96 激活卡暗底+10%微染色，不整块实色抢表盘
+            active -> CardC // v5活跃卡去整卡泛绿底色光晕，只留淡描边alpha0.30+100%不透明
             running -> CardLow
             else -> CardC
         }, tween(500), label = "mbg") // 试版v4 与表盘阶段色500ms同步
     Column(mod.alpha(dim).heightIn(min = minH.dp) // v103 四卡等高（大字体时可长高不裁）
-        .clip(shape)
+        .clip(shape) // 曲线贴底时底边跟随卡片圆角裁切
         // v141 单层描边：激活色直接作 solidCard 描边，不再叠第二层边框；去呼吸染色叠层
         .solidCard(shape, if (LightMode) cardBg.copy(alpha = 0.40f) else cardBg,
-            borderColor = if (active) activeColor else BorderC,
-            base = if (LightMode) Color.White else Bg)
-        .padding(horizontal = 12.dp, vertical = 8.dp)) { // v34 卡内边距对齐IP页12dp
+            borderColor = if (active) activeColor.copy(alpha = 0.30f) else BorderC, // v4定稿活跃卡极淡1dp描边去荧光
+            borderWidth = if (active) 1.dp else 0.5.dp,
+            base = if (LightMode) Color.White else Bg)) {
+      // 曲线试版v2 规格：文字区保持 12/8 内边距，下载/上传曲线贴满左/右/底三边（0内边距）
+      Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (reserveDelta) 0.dp else 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (icon == "clock" || icon == "activity")
                 Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
@@ -1146,7 +1476,7 @@ fun conciseStatus(phase: String, running: Boolean, mb: Double, pingMs: Float? = 
             val flat = ratioPct != null && kotlin.math.abs(ratioPct) < 0.5f // v137 0%持平不显绿箭头
             val pct = if (ratioPct != null && curV != null && delta != null) {
                 if (flat) " — 持平"
-                else if (ratioPct > 300f) " ↑" + String.format(java.util.Locale.US, "+%.1f", curV - delta)
+                else if (ratioPct > 300f) " ↑" + String.format(java.util.Locale.US, "%.1f", curV - delta) // v3 去重复符号，不写↑+
                 else " " + (if (curV >= delta) "↑" else "↓") +
                     String.format(java.util.Locale.US, "%.0f%%", kotlin.math.abs(ratioPct))
             } else ""
@@ -1154,60 +1484,134 @@ fun conciseStatus(phase: String, running: Boolean, mb: Double, pingMs: Float? = 
                 Text(if (show) "上次 " + String.format(java.util.Locale.US, "%.1f", delta) + pct else (deltaStatus ?: "待测量"),
                     fontSize = 11.sp, fontWeight = FontWeight.Light,
                     color = if (!show && deltaStatus == "已完成") Muted else if (!show || flat) Color(0xFF64748B) else if (up) CyberGreen else if (LightMode) Color(0xFFA3302B) else Color(0xFFF87171),
-                    maxLines = 1, modifier = Modifier.weight(1f))
-                MiniSpark(spark, sparkColor, sparkComplete) // v136 卡底迷你折线，空态虚线底轨
+                    maxLines = 1, style = TextStyle(fontFeatureSettings = "tnum"), modifier = Modifier.weight(1f))
             }
         }
         if (statusText != null)
             Text(statusText, fontSize = 11.sp, color = if (statusText == "待测量") Color(0xFF64748B) else Muted,
                 modifier = Modifier.padding(top = 2.dp), maxLines = 1)
+      } // 文字区
+      if (reserveDelta) {
+        Spacer(Modifier.height(6.dp)) // v7收紧给表盘让高
+        MiniSpark(spark, sparkColor, sparkComplete, sparkLive, sparkActive, sparkEnd) // v3定稿A：0基线+参考虚线+渐隐填充
+      }
     }
 }
 
 // v28 卡内迷你折线：最近10次，高24dp无坐标轴，末点亮点，进入从左到右描出
 // v61 complete（测速完成态）强制完整：初值即 1、绘制进度恒 1，动画被中断或重组也直接完整描到末点+亮点
-@Composable fun MiniSpark(data: List<Float>, col: Color, complete: Boolean = false) {
-    val reveal = remember(data) { Animatable(if (complete) 1f else 0f) }
-    LaunchedEffect(data, complete) {
-        if (complete) reveal.snapTo(1f)
-        else { reveal.snapTo(0f); reveal.animateTo(1f, tween(700, easing = FastOutSlowInEasing)) }
+@Composable fun MiniSpark(data: List<Float>, col: Color, complete: Boolean = false, live: Boolean = false, active: Boolean = false, endValue: Float? = null) {
+    // 描绘动画只在首次出现时播一次；实时采样新点追加不重播、不跳点
+    val reveal = remember { Animatable(if (complete || live) 1f else 0f) }
+    LaunchedEffect(complete, live) {
+        if (complete || live) reveal.snapTo(1f)
+        else if (reveal.value == 0f) reveal.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
     }
-    val progress = if (complete) 1f else reveal.value
-    Canvas(Modifier.width(72.dp).height(20.dp)) {
-        if (data.size < 2) { // v136 空态低对比虚线底轨
-            drawLine(Muted.copy(alpha = 0.35f), Offset(2.dp.toPx(), size.height / 2),
-                Offset(size.width - 2.dp.toPx(), size.height / 2), 1.5.dp.toPx(), StrokeCap.Round,
+    val progress = if (complete || live) 1f else reveal.value
+    // v3 末端圆点仅该卡阶段进行中显示，完成后淡出
+    val dotAlpha by animateFloatAsState(if (active) 1f else 0f, tween(300), label = "sparkDot")
+    // 历史曲线形态平滑过渡；实时模式直接用真实样本，不经形态插值（防样本已更新曲线未跟上）
+    var fromData by remember { mutableStateOf(data) }
+    var toData by remember { mutableStateOf(data) }
+    val morph = remember { Animatable(1f) }
+    LaunchedEffect(data, complete, live) {
+        if (data != toData) {
+            fromData = toData; toData = data
+            if (live || complete || fromData.size < 2 || data.size < 2) morph.snapTo(1f)
+            else { morph.snapTo(0f); morph.animateTo(1f, tween(450, easing = FastOutSlowInEasing)) }
+        }
+    }
+    fun resample(src: List<Float>, n: Int): List<Float> {
+        if (src.size < 2 || n < 2) return src
+        return (0 until n).map { i ->
+            val pos = i.toFloat() * (src.size - 1) / (n - 1)
+            val loI = pos.toInt().coerceAtMost(src.size - 2); val f = pos - loI
+            src[loI] + (src[loI + 1] - src[loI]) * f
+        }
+    }
+    val rawShown = when {
+        live -> data // 真实样本直达渲染
+        morph.value >= 1f || toData.size < 2 -> toData
+        else -> {
+            val oldR = resample(fromData, toData.size)
+            toData.indices.map { oldR[it] + (toData[it] - oldR[it]) * morph.value }
+        }
+    }
+    // v4去毛刺：中值3滤单点尖峰/脏高起笔 + 5点滑动平均滤多线程分片锯齿，再贝塞尔；
+    // 完成态修尾：末点为最终速率，倒数点若陡降近0（收尾连接关闭采样衰减）以插值替代
+    val shownData = if (rawShown.size < 5) {
+        // v6末点=当前/最终展示值（样本少时同样严格对值）
+        if (endValue != null && rawShown.size >= 2) rawShown.dropLast(1) + endValue else rawShown
+    } else {
+        val med = rawShown.indices.map { i ->
+            val w = listOf(rawShown[maxOf(i-1,0)], rawShown[i], rawShown[minOf(i+1,rawShown.size-1)]).sorted()
+            w[1]
+        }
+        val avg = med.indices.map { i ->
+            val a = maxOf(i-2,0); val b = minOf(i+2,med.size-1)
+            (a..b).map { med[it] }.average().toFloat()
+        }.toMutableList()
+        // v6末点严格落当前/最终展示值：实时样本是区间速率、卡片是累计平均，
+        // 山包回落后末端低于展示值（上传68.8曲线末端低位）；末点以展示值为准，yMax随之含末点
+        val endV = endValue ?: if (complete) rawShown.last() else null
+        if (endV != null && avg.size >= 4) {
+            // 末三点渐进靠拢展示值，避免单点强制造成末端钩子
+            avg[avg.size-3] += (endV - avg[avg.size-3]) * 0.30f
+            avg[avg.size-2] += (endV - avg[avg.size-2]) * 0.60f
+            avg[avg.size-1] = endV
+            if (complete && avg[avg.size-2] < endV * 0.45f)
+                avg[avg.size-2] = (avg[avg.size-3] + endV) / 2f
+        }
+        avg
+    }
+    // v3定稿A：高60dp贴边；无方格，只留45%高参考虚线；线1.4dp（v4收细）；填充渐隐至0融进卡底
+    val refCol = if (LightMode) Color(0xFF0F172A).copy(alpha = 0.06f) else Color.White.copy(alpha = 0.06f)
+    Canvas(Modifier.fillMaxWidth().height(50.dp)) { // v7曲线高60→50，省高给表盘放大
+        if (shownData.size < 2 || shownData.all { it <= 0f }) { // 待测空态：只留极淡虚线底轨，无阶段色实线残留
+            drawLine(refCol.copy(alpha = 0.12f), Offset(0f, size.height - 1.dp.toPx()),
+                Offset(size.width, size.height - 1.dp.toPx()), 1.dp.toPx(), StrokeCap.Round,
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
             return@Canvas
         }
-        val pad = 3.dp.toPx()
-        fun xAt(i: Int) = pad + (size.width - pad * 2) * i / (data.size - 1)
-        // v74 历史走势按本组 min/max 归一化（原绝对对数刻度下 40~110 全挤中段显平）；全平则居中
-        val lo = data.min(); val hi = data.max(); val range = maxOf(hi - lo, hi * 0.15f, 1f)
-        fun yAt(v: Float) = size.height - pad - (size.height - pad * 2) * ((v - lo) / range).coerceIn(0f, 1f)
-        val path = Path().apply {
-            moveTo(xAt(0), yAt(data[0]))
-            for (i in 1 until data.size) {
-                val prev = Offset(xAt(i - 1), yAt(data[i - 1])); val cur = Offset(xAt(i), yAt(data[i]))
-                val mid = Offset((prev.x + cur.x) / 2f, (prev.y + cur.y) / 2f)
-                cubicTo(mid.x, mid.y, mid.x, mid.y, cur.x, cur.y)
+        // 极淡水平参考虚线（约45%高度处，自底起算）
+        val refY = size.height * 0.55f
+        drawLine(refCol, Offset(0f, refY), Offset(size.width, refY), 1.dp.toPx(), StrokeCap.Round,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
+        clipRect(right = size.width * progress.coerceIn(0f, 1f)) {
+            val padTop = 4.dp.toPx()
+            // 纵轴从0开始（最关键）：yMin=0，yMax=max(最大样本,当前值,1)*1.22，曲线稳居中上部
+            val yMax = maxOf(shownData.max(), shownData.last(), 1f) * 1.2f // v4平滑后峰值×1.2，稳态落中上部
+            // 末点内缩一个圆点半径，阶段圆点不被卡右边缘裁成半圆
+            fun xAt(i: Int) = (size.width - 3.5.dp.toPx()) * i / (shownData.size - 1)
+            fun yAt(v: Float) = size.height - (size.height - padTop) * (v / yMax).coerceIn(0f, 1f)
+            val pts = shownData.indices.map { Offset(xAt(it), yAt(shownData[it])) }
+            // 平滑贝塞尔连接真实点（Catmull-Rom，控制点钳制防过冲），不加人为抖动
+            val path = Path().apply {
+                moveTo(pts[0].x, pts[0].y)
+                for (i in 0 until pts.size - 1) {
+                    val p0 = pts[maxOf(i - 1, 0)]; val p1 = pts[i]; val p2 = pts[i + 1]; val p3 = pts[minOf(i + 2, pts.size - 1)]
+                    val c1 = Offset(p1.x + (p2.x - p0.x) / 6f, (p1.y + (p2.y - p0.y) / 6f).coerceIn(padTop, size.height))
+                    val c2 = Offset(p2.x - (p3.x - p1.x) / 6f, (p2.y - (p3.y - p1.y) / 6f).coerceIn(padTop, size.height))
+                    cubicTo(c1.x, c1.y, c2.x, c2.y, p2.x, p2.y)
+                }
             }
-        }
-        val measure = PathMeasure(); measure.setPath(path, false)
-        val seg = Path()
-        if (measure.length > 0f && progress > 0f) {
-            measure.getSegment(0f, measure.length * progress, seg, true)
-            drawPath(seg, col, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-        }
-        if (progress > 0.95f) {
-            val last = Offset(xAt(data.size - 1), yAt(data.last()))
-            drawCircle(col.copy(alpha = if (LightMode) 0.14f else 0.30f), 5.dp.toPx(), last)
-            drawCircle(col, 2.5.dp.toPx(), last)
-            drawCircle(Color.White, 1.2.dp.toPx(), last)
+            val fill = Path().apply {
+                addPath(path)
+                lineTo(pts.last().x, size.height); lineTo(pts.first().x, size.height); close()
+            }
+            // 填充一路渐隐到0%融进卡片底色，底边无色块边界
+            drawPath(fill, Brush.verticalGradient(
+                listOf(col.copy(alpha = if (LightMode) 0.18f else 0.20f), col.copy(alpha = 0f)),
+                startY = padTop, endY = size.height))
+            drawPath(path, col, style = Stroke(1.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)) // v4定稿线宽收细1.4dp
+            // 阶段进行中小圆点（6-7dp，卡底细描边，无大光圈），完成淡出
+            if (dotAlpha > 0.01f) {
+                drawCircle(if (LightMode) Color.White else CardC, 3.4.dp.toPx(), pts.last(), alpha = dotAlpha)
+                drawCircle(col, 2.6.dp.toPx(), pts.last(), alpha = dotAlpha)
+            }
         }
     }
 }
-
 @Composable fun SvcCell(e: Engine, idx: Int, dialog: (Pair<String, String>) -> Unit, breath: Breath? = null) {
     val ctx = LocalContext.current
     val name = Engine.SERVICES[idx][0]
@@ -1257,7 +1661,13 @@ private fun speedToFrac(speedMbps: Float): Float {
     if (speedMbps >= GAUGE_TICKS.last()) return 1f
     for (i in 0 until GAUGE_TICKS.size - 1) {
         val lo = GAUGE_TICKS[i]; val hi = GAUGE_TICKS[i + 1]
-        if (speedMbps <= hi) return (i + (speedMbps - lo) / (hi - lo)) / (GAUGE_TICKS.size - 1)
+        if (speedMbps <= hi) {
+            // v5段内对数插值：刻度标签角度严格对应数值（100/250等），
+            // 182.5落在100-250段约66%处（旧线性55%显靠左、亮点像没越三角）；0-5段线性
+            val f = if (lo <= 0f) (speedMbps - lo) / (hi - lo)
+                else kotlin.math.ln(speedMbps / lo) / kotlin.math.ln(hi / lo)
+            return (i + f) / (GAUGE_TICKS.size - 1)
+        }
     }
     return 1f
 }
@@ -1266,14 +1676,20 @@ private fun speedToFrac(speedMbps: Float): Float {
 fun DynamicSpeedGauge(speedMbps: Float, testing: Boolean, modifier: Modifier = Modifier,
                       stageColor: Color = Color(0xFF22C55E), stageGradientEnd: Color = Color(0xFF4ADE80),
                       reducedMotion: Boolean = false,
-                      centerConclusion: List<String>? = null) {
+                      centerConclusion: List<String>? = null,
+                      // v3 Ping呼吸脉冲/扫描弧/幽灵三角（数据由SpeedPage传入，不动Engine）
+                      pingMs: Float? = null, pulseRunning: Boolean = false,
+                      pulseCompleted: Boolean = false, scanning: Boolean = false,
+                      ghostBaseline: Float? = null, ghostReached: Boolean = false, exactDisplay: Boolean = false,
+                      statusText: String? = null, statusKey: String = "") { // v9盘内状态小字（0/1000下方红线处）
     // v143 阻尼缓动：弧轨/端点/刻度/中央数值同一动画值，300ms EaseOut 不跳变
     val animatedSpeedState = animateFloatAsState(
         if (speedMbps < 0f) 0f else speedMbps,
         tween(if (reducedMotion) 140 else 300, easing = FastOutSlowInEasing),
         label = "gaugeSpeed"
     )
-    val shown = animatedSpeedState.value.coerceAtLeast(0f)
+    // v5 exactDisplay：上层已共享动画展示值，表盘不再二次动画，弧/端点/圆心同值同拍
+    val shown = (if (exactDisplay) speedMbps else animatedSpeedState.value).coerceAtLeast(0f)
     // v143 阶段色300ms平滑过渡（渐变两端同步）
     val headColor by animateColorAsState(stageColor, tween(300, easing = FastOutSlowInEasing), label = "gaugeCol")
     val endColor by animateColorAsState(stageGradientEnd, tween(300, easing = FastOutSlowInEasing), label = "gaugeColEnd")
@@ -1286,6 +1702,28 @@ fun DynamicSpeedGauge(speedMbps: Float, testing: Boolean, modifier: Modifier = M
     LaunchedEffect(centerConclusion != null) {
         if (centerConclusion != null) { conclusionAlpha.snapTo(0f); conclusionAlpha.animateTo(1f, tween(300)) }
     }
+    // v4定稿：中心Ping脉冲双环+光晕全删（穿过圆心数字压字），内圈干净底色；仅保留测延迟扫描弧时钟
+    var scanDeg by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(reducedMotion, scanning) {
+        if (reducedMotion || !scanning) return@LaunchedEffect
+        var last = withFrameMillis { it }
+        while (true) {
+            withFrameMillis { now ->
+                val dt = ((now - last) / 1000f).coerceIn(0f, 0.1f); last = now
+                scanDeg = (scanDeg + dt * 360f / 2.1f) % 360f
+            }
+        }
+    }
+    // v3 幽灵三角冲破轻闪：每轮只闪一次，开测（未达且运行中）重置
+    var ghostFlashed by remember { mutableStateOf(false) }
+    val ghostFlash = remember { Animatable(0f) }
+    LaunchedEffect(ghostReached, pulseRunning) {
+        if (pulseRunning && !ghostReached) ghostFlashed = false
+        if (ghostReached && !ghostFlashed) {
+            ghostFlashed = true
+            if (!reducedMotion) { ghostFlash.snapTo(1f); ghostFlash.animateTo(0f, tween(400)) }
+        }
+    }
     val paint = remember {
         android.graphics.Paint().apply {
             isAntiAlias = true; textAlign = android.graphics.Paint.Align.CENTER
@@ -1296,8 +1734,10 @@ fun DynamicSpeedGauge(speedMbps: Float, testing: Boolean, modifier: Modifier = M
         val side = minOf(maxWidth, maxHeight)
         val density = androidx.compose.ui.platform.LocalDensity.current
         Canvas(Modifier.size(side)) {
-            val c = center
-            val r = size.minDimension / 2f - 24.dp.toPx()
+            // v6圆心上移12dp+半径让6dp：弧尾抬离下方状态小字（旧版「正在测上传·8路·20.0MB」
+            // 与弧底端重叠弧尾穿字），状态行在弧尾下方独立空位，任何阶段文案不被弧穿过
+            val c = Offset(center.x, center.y - 10.dp.toPx())
+            val r = size.minDimension / 2f - 21.dp.toPx() // v7弧径放大：边距30→21（三角/光晕仍在画布内）
             val start = GaugeFx.START_DEG; val sweep = GaugeFx.SWEEP_DEG
             val bp = breath.value
             val frac = speedToFrac(shown)
@@ -1319,6 +1759,11 @@ fun DynamicSpeedGauge(speedMbps: Float, testing: Boolean, modifier: Modifier = M
                     style = Stroke(trackW, cap = StrokeCap.Round))
             }
 
+            // v3 测延迟声呐扫描弧：约55°缓慢旋转，与中心脉冲呼应
+            if (scanning && !reducedMotion) {
+                drawArc(headColor.copy(alpha = 0.55f), -90f + scanDeg, 55f, false,
+                    arcTopLeft, arcSize, style = Stroke(trackW, cap = StrokeCap.Round))
+            }
             // 刻度联动：扫过提亮（阶段色），未扫过低对比暗灰；无辉光叠层不压数字
             val minorCount = (GAUGE_TICKS.size - 1) * 6
             for (i in 0..minorCount) {
@@ -1356,15 +1801,40 @@ fun DynamicSpeedGauge(speedMbps: Float, testing: Boolean, modifier: Modifier = M
                     c.x + rr * cos(a).toFloat(), c.y + rr * sin(a).toFloat() + 4.dp.toPx(), paint)
             }
 
+            // v3 上次下载幽灵三角：弧外侧空心三角（无同口径历史不渲染），冲破填充翠绿+轻闪
+            if (ghostBaseline != null && ghostBaseline > 0f) {
+                val ga = Math.toRadians((start + sweep * speedToFrac(ghostBaseline)).toDouble())
+                val dir = Offset(cos(ga).toFloat(), sin(ga).toFloat())
+                val perp = Offset(-dir.y, dir.x)
+                // v6三角贴弧外缘（尖端距弧边1dp）不飘；恒绿色实心小三角（上次>本次时在端点
+                // 右侧更远处仍绿，旧版未冲破灰描边像飘在弧外），冲破时更亮+轻闪
+                val tip = c + dir * (r + 5.5.dp.toPx())
+                val baseC = c + dir * (r + 11.5.dp.toPx())
+                val tri = Path().apply {
+                    moveTo(tip.x, tip.y)
+                    lineTo(baseC.x + perp.x * 3.5.dp.toPx(), baseC.y + perp.y * 3.5.dp.toPx())
+                    lineTo(baseC.x - perp.x * 3.5.dp.toPx(), baseC.y - perp.y * 3.5.dp.toPx())
+                    close()
+                }
+                val triCol = (if (LightMode) Color(0xFF16A34A) else Color(0xFF22C55E))
+                    .copy(alpha = if (ghostReached) 1f else 0.85f)
+                drawPath(tri, triCol)
+                if (ghostFlash.value > 0.01f)
+                    drawPath(tri, Color.White.copy(alpha = ghostFlash.value * 0.7f))
+            }
             // 发光端点：圆心严格落在主弧轨半径r上；测速中呼吸光晕
             val ha = Math.toRadians((start + sweep * frac).toDouble())
             val head = Offset(c.x + r * cos(ha).toFloat(), c.y + r * sin(ha).toFloat())
-            val haloR = if (testing && !reducedMotion) 10f + 4f * bp else 9f
-            val haloA = if (testing && !reducedMotion) 0.16f + 0.14f * bp else 0.16f
-            drawCircle(endColor.copy(alpha = haloA * if (LightMode) 0.55f else 1f), haloR.dp.toPx(), head)
-            drawCircle(endColor, 6.dp.toPx(), head)
-            drawCircle(Color.White, 2.8.dp.toPx(), head)
-            if (LightMode) drawCircle(endColor, 6.dp.toPx(), head, style = Stroke(1.dp.toPx()))
+            // v6端点圆点与9dp弧轨同宽（半径4.6dp）居中贴轨：旧版6dp半径+8-10dp光晕压弧外侧显飘
+            // v7未测0值不画端点绿点（旧版飘在0刻度外）；有速度才显端点
+            if (shown > 0.05f) {
+                val haloR = if (testing && !reducedMotion) 6.5f + 1.5f * bp else 6f
+                val haloA = if (testing && !reducedMotion) 0.10f + 0.08f * bp else 0.10f
+                drawCircle(endColor.copy(alpha = haloA * if (LightMode) 0.55f else 1f), haloR.dp.toPx(), head)
+                drawCircle(endColor, 4.6.dp.toPx(), head)
+                drawCircle(Color.White, 2.2.dp.toPx(), head)
+                if (LightMode) drawCircle(endColor, 4.6.dp.toPx(), head, style = Stroke(1.dp.toPx()))
+            }
         }
         // 中央数值/结论（本次曲线已移除，留呼吸空间）
         val numText = if (speedMbps < 0f) "— —"
@@ -1373,7 +1843,7 @@ fun DynamicSpeedGauge(speedMbps: Float, testing: Boolean, modifier: Modifier = M
         val numChars = maxOf(5, numText.length)
         val numFontSp = minOf(54f, 1.2f * radiusDp / (0.61f * numChars * density.fontScale)).coerceAtLeast(18f)
         Column(horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = side * 0.13f)) {
+            modifier = Modifier.offset(y = (-10).dp).padding(horizontal = side * 0.13f)) { // v7与圆心对齐
             if (centerConclusion != null) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.widthIn(max = (radiusDp * 1.30f).dp).alpha(conclusionAlpha.value)) {
@@ -1389,6 +1859,18 @@ fun DynamicSpeedGauge(speedMbps: Float, testing: Boolean, modifier: Modifier = M
                     letterSpacing = (-1).sp,
                     style = TextStyle(fontFeatureSettings = "tnum"))
                 Text("Mbps", fontSize = 14.sp, fontWeight = FontWeight.Light, color = endColor)
+            }
+        }
+        // v9状态小字下移至Reed红线处：0/1000刻度数字下方、弧底端之间空位居中。
+        // 独立于圆心列定位（不再紧贴Mbps）：按刻度标签同几何算标签中心Y，
+        // 状态字顶边在标签中心下13dp（标签半高约6+间隔7），中心约标签下20dp；
+        // 长文案半宽远小于该高度处弧轨横向位置，不压0/1000、不被弧尾穿。
+        if (statusText != null) {
+            val rDp = side.value / 2f - 21f
+            val labelR = rDp - minOf(38f, rDp * 0.30f)
+            val labelCenterY = side.value / 2f - 10f + labelR * 0.7071f
+            Box(Modifier.align(Alignment.TopCenter).offset(y = (labelCenterY + 13f).dp)) {
+                GaugeStatus(statusText, endColor, statusKey)
             }
         }
     }
@@ -1811,7 +2293,7 @@ fun parseHistory(text: String): List<HistEntry> =
             }
             // v142 评分卡自适应高度：来源行空态不渲染不留空白带，有数据自然撑开（四段式下撑开只增滚动量，不遮挡）
             if (srcLine.isNotEmpty()) Text(srcLine, fontSize = 11.sp, fontWeight = FontWeight.Normal,
-                color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (LightMode) Muted.copy(alpha = 0.85f) else Muted, // v3 来源说明略调淡拉层级 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth().padding(top = 2.dp).clip(RoundedCornerShape(8.dp))
                     .clickable { detailOpen = true; scrollIpToBottom() })
         } }
@@ -2224,7 +2706,7 @@ fun parseScore(text: String): Int? =
             val start = -90f // 弧从顶部顺时针按综合分比例
             val displayFrac = frac.coerceIn(0f, 1f)
             val bp = breath.pulse.value
-            val haloA = if (LightMode) 0.45f else 1f // 浅色发光更克制
+            val haloA = if (LightMode) 0f else 1f // v3 浅色去辉光只留干净实色三线
             // 整圆轨道（同主页表盘：深色宽轨、浅色窄轨）
             val ringW = 6.5f // v136 线宽6.5dp
             drawCircle(Track, r, c, style = Stroke(ringW.dp.toPx()))
@@ -2719,7 +3201,7 @@ fun leakStateLabel(state: Int): String = when (state) {
                 .background(leakStateColor(state).copy(alpha = if (LightMode) 0.10f else 0.12f)),
                 contentAlignment = Alignment.Center) {
                 Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
-                    LineIcon(when (key) { "rtc" -> "shield"; "ipv6" -> "grid"; else -> "globe" },
+                    LineIcon(when (key) { "rtc" -> "shield"; "ipv6" -> "grid"; else -> "camera" }, // v4 DNS行照相机图标，不再与顶栏节点胶囊/检测Hero地球重复
                         leakStateColor(state))
                 }
             }
@@ -2795,12 +3277,12 @@ fun leakStateLabel(state: Int): String = when (state) {
         .background(col.copy(alpha = if (LightMode) 0.10f else 0.12f)),
         contentAlignment = Alignment.Center) {
         Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
-            LineIcon(when (key) { "rtc" -> "shield"; "ipv6" -> "grid"; else -> "globe" }, col)
+            LineIcon(when (key) { "rtc" -> "shield"; "ipv6" -> "grid"; else -> "camera" }, col) // v4 DNS照相机
         }
     }
 }
 
-const val SETTINGS = """版本：FreePing v145（开源收尾：设置页外观/隐私/数据/关于4组真实功能；浅色顶带与空态Mbps/指针红色残留修复；黑名单已检测未查到显示未知；空态卡片不残留历史曲线。以下为 v144 说明——修IPv6泄漏面板IPv4出口错显IPv6地址：该行严格只显IPv4、出口为IPv6时显示未获取；公网IPv6标签与右侧地址第一行顶部对齐；警告状态彩色Emoji换琥珀线条警告图标。以下为 v143 说明——表盘动态优化：单条平滑主渐变弧轨+贴合弧轨中心发光端点，去多余细亮线/多层同心光圈/分段环/内弧/拖尾/指针，刻度不被压；移除表盘中央本次曲线，中央数字与完成结论留呼吸空间且结论淡入；阶段色统一——延迟琥珀、下载翠绿渐变、上传表盘与上传卡边框/图标/折线同蓝紫渐变；指针/弧轨/中央数值300ms缓动同步、扫过刻度提亮、测速中端点呼吸、阶段色300ms过渡、实时进度等宽数字防抖；下载/上传卡已出结果不再误显待测量（已完成/测量中），非活跃卡压暗回调更可读。以下为 v142 说明——四段式布局重构根治遮挡+检测页细节：顶栏与状态栏无缝统一微光、DNS解析器IPv4双列IPv6单列完整显示且抽样一台改示例解析器、检测进度内嵌按钮翠绿填充、IPv6面板本机地址结构化行+接口胶囊且删重复出口总结行、IP详情网络区同显IPv4/IPv6与IPPure走IPv6说明及风控标记+10与IP类型机房IP及风险分实心填充条、键值冒号统一与胶囊字提亮、Hero空态去留白；四段式：顶栏实色恒定高+分割线不随滚动收起、中间滚动区weight占满剩余空间下边界停在主按钮栏上方、主按钮栏与底栏各为独立实色占位行且底栏处理手势条安全区；移除浮层环境光、页底羽化与滚动渐变遮罩，不再估算paddingBottom；检测评分卡来源行空态不预留高度自适应、表盘待测光环收小且占位改细短横。测速页首屏锁定：测速页手机竖屏首屏区精确锁定视口高，表盘区权重吸收高度差——空间紧时表盘等比收缩、四卡永远锚定固定按钮上方完整露出，下一张卡恒在折叠线下不露边；不再靠 heightIn 保底与像素推算，真机视口偏矮或大字体四卡长高也不再被按钮区压出残边。以下为 v141 说明——全界面卡片阴影残留清理：删未使用的液态玻璃阴影/高光描边死代码，卡片光晕、上下羽化与呼吸染色叠层全部去掉；四卡激活、六卡、网站小卡描边改单层统一 0.5dp 细线，不再双描边或描边被底色盖出毛边；半透明卡面（顶栏齿轮、节点胶囊、六卡语义底、网站封堵底、弹窗）落成不透明实色，弹窗与根 Surface 阴影/色调高度归零；环境光收弱、浅色光晕改顶部居中并删底部两圈光斑，底栏去整块底色只留选中胶囊，页底羽化与滚动遮罩收短收淡，浅深两色卡边干净统一。以下为 v140 说明——修两页左上角裁剪残留白边：页底改全宽贴边、上下边缘羽化渐入融回顶部环境光晕，不再内缩硬切形成左上角亮边，内容边距与滑动防穿透不变；检测页首卡光晕改在描边之下绘制，左上描边不再被刷亮。以下为 v139 说明——修检测完成态 IP 详情被主按钮遮挡：首卡来源行高度常驻预留，完成态不再跳高顶出半行；六卡与泄漏/IP 详情行距收紧，完成态整页装下 IP 详情完整露出；小屏/大字体仍溢出时检测结束自动滚一小段定位到底。以下为 v138 说明——换装新图标：声波箭头图标颜色与工具翠绿统一、自适应图标背景 #0B1110；修滑动重叠：每页加不透明渐变底并裁剪到页界、主按钮改按 settledPage 切换滑动中不中途翻字，两页不再穿透叠字按钮字叠。以下为 v137 说明——收尾细节打磨：检测页未见泄漏用词统一、IPv6泄漏标题、风险分分级改低风险/中低风险/风险偏高/高风险并标风险分；测速上次变化0%改持平中性灰、去状态绿点、主按钮绿饱和收敛；网站测通未知统一琥珀、不可访问玻璃红底细描边；记录数值单位间距统一、折线低峰值动态纵轴且峰值标签避网格线；滚动底部留白、主按钮上方渐变遮罩、顶栏滚动细分割线；逻辑不变。以下为 v136 说明——完整UI改版、表盘不动：深空暗色渐变+顶部翠绿微光、卡片细描边、两页主按钮统一底栏上方48dp圆角16三态、底栏轻量图标胶囊、节点胶囊居中常显、四卡收紧88/80dp卡底折线与时钟/波形图标、检测页Hero评分环说明（分数越低越纯净不反转）、六宫格纯中文命名待检测、四项合并单卡分割线、WebRTC盾牌/IPv6网格图标、顶栏本机VPN已连接；功能逻辑不变。以下为 v135 说明——表盘借 nPerf 光晕刻度思路：刻度逐根点亮带光晕、内弧光珠、细指针，尺寸布局冻结；整体配色深青薄荷：深色底 #062B2E、卡 #0B3D40、主色下载 #3DFFB8、上传 #38D6E8，浅色独立设计底 #EFFAF6 白卡深青字主色压深；名称图标功能不变。以下为 v134 说明——断开测速与检测页首卡关联：测速 startTest 不再 fetchIp，只点开始检测才查 IP；顶栏 VPN 状态行字体 14→12sp。以下为 v133 说明——DNS 检测修 fake-ip 冲突：bash.ws 子域名改 TXT 原始查询绕过 fake-ip 拦截、整轮为空换新 ID 重测、失败兜底 dnsleak.dev；六卡与首卡间距与下方一致：六卡首行去掉叠加的顶距，外层列距 CardGap 即为首卡到六卡间距，与六卡行距及下方卡距统一 6dp。以下为 v132 说明——六卡未测前参考首页四卡改白卡面、撤掉 v131 加的边框，浅色未知态不再灰绿看不清，已标记/未标记语义色保留；检测页遮挡改整体上移：卡片大小不变，收顶栏与按钮区空档、进度条收进按钮下方间隙不再预留撑高，内容整体上移约34dp，检测后 IP 详情完整露出不被按钮压；滑动过渡修重叠穿透：撤两页缩放半透明淡入、页与按钮区裁剪到界、检测按钮常驻组合随滑动淡入不中途突然出现、顶栏收放改 settledPage、底栏选中色只归一侧且撤选中放大，滑动中不再两页叠字与选中态叠。以下为 v131 说明——修检测页遮挡与六卡顺序：检测中进度条高度常驻预留、按钮区预留高同步加大，按钮不再压住 IP 详情卡只露上半截，布局不跳；六卡恢复固定原顺序代理/VPN/Tor/机房/blackbox/黑名单，不再按已标记排序把 blackbox 顶到第一；浅色六卡底色加深并加语义色描边，与浅背景区分。以下为 v130 说明——顶栏改版测速/检测通用：去掉单独网络状态卡片与🙈表情，标题区两行——第一行 FreePing+标准线性齿轮（24dp，线宽同底栏），第二行 14sp 灰白小字只显示网络状态不显示检测/测速结果，圆点 VPN 已开绿、未开灰、无网红；标题区上下内边距各 12dp、与第一块内容留 16dp，下方内容上移填补原状态卡；页面滚动时标题区收成一行只留 FreePing+设置，背景半透明深色；出口 IP 显示放检测页首卡与 IP 详情，顶栏不放；顶栏与手机状态栏分界线取消（状态栏透明、背景延展过渡），底栏不动。以下为 v129 说明——顶栏复制按钮取消，小猴子保留；IP 详情行改与 DNS/WebRTC/IPv6 三行同图形：圆形图标底+标题+右侧箭头，空态不显示「未检测」，检测后运营商·ASN 保留。以下为 v128 说明——代理测速无胶囊底只灰字显示，只在测速进行时出现，静止/完成淡出消失，行高占位保留布局不跳动。以下为 v127 说明——未检测空态语义修正：首卡左上与 IP 详情显示「未检测」、两页共用顶栏不显示「获取中…/检测中…」、主页网站测通空态显示「未检测」，检测进行中才显示查询/获取中；「暂无分数」只留环下一处，环内不再重复；「本次曲线」文字与折线波峰固定 8dp 间距，波峰最高不碰字。以下为 v126 说明——关闭首卡自动检测：打开 app/进检测页不自动 fetchIp，只点开始检测按钮才检测；顶栏状态与记录刷新保留。以下为 v125 说明——修可展开卡按压内卡边：网站测通/测速记录/DNS·WebRTC·IPv6三行/IP详情全部可点击展开卡，卡头贴齐卡边、水波裁剪到卡片圆角（折叠四角、展开上两角），不再透出内缩直角矩形；解析器列表/技术详情等子行水波同样裁圆角。以下为 v124 说明——首卡圆圈撤回正式版修改前 v121 状态，v122/v123 圆圈改动全部撤回，其余保持 v121。以下为 v121 说明——IP详情类型行图标随值变：住宅房子、机房服务器，商用大楼、移动波纹、VPN锁、Tor眼睛、未知仪表；本地估算房子换计算器，proxycheck盾牌换放大镜检查，与底栏检测盾牌不重复。以下为 v120 说明——六卡 VPN 小卡小字「数据库未识别为 VPN」删除，移入 IP 详情展开区「类型」组显示，语义保留。以下为 v119 说明——六卡「黑名单」小旗换禁止名单图标（名单文档+禁止圆斜线），与 blackbox 小旗不重复，blackbox 不动；三条泄露行标题去「泄露」二字，只留 DNS / WebRTC / IPv6。以下为 v118 说明——六卡「代理 Proxy」小盾牌换绕路转发图标（虚线弯路+两端点），与底栏「检测」盾牌不重复，底栏不动。以下为 v117 说明——首卡「出口IP（经代理）」标签整行删除。以下为 v116 说明——检测页删「泄露检测」标题行，三条泄露行保留；首卡保持 v115 原样，右上角复制图标取消，出口IP行只留标签不显示IP数字，顶栏状态卡复制图标调小，「什么是泄露」整卡删除。以下为 v115 说明——修 v114 滑动闪退：底栏按钮区高度插值在两 Tab 下数组越界，改线性插值。以下为 v114 说明——大整合：IP信息+泄露检测合并为「IP 与安全」单页，底栏精简2 Tab（测速/IP与安全）；单页纵向滚动：IP纯净度概览（复制报告精简为概览卡右上角图标）→风险标记2×3网格压矮→泄露检测区（标题+DNS/WebRTC/IPv6三条紧凑可展开行默认收起，DNS展开按国家+ASN分组双列纯IP网格，什么是泄露入口）→IP详情；底部通栏单主按钮开始/重新检测同时刷新IP与三项泄露，移除双按钮。以下为 v113 说明——表盘内「本次曲线」折线收窄至内圆直径约一半、左右居中，两端与刻度0/1000各留空隙不触碰；文字与折线整体上移8dp，保持间距互不压线，测试中与完成态同位。以下为 v112 说明——修测试中「本次曲线」被绿折线遮挡穿字：仅测试中折线下移14dp、标签上移12dp，合计拉开26dp；完成态保持 v111 原样不破坏；IP页六卡上方标题行整行删除，综合风险分下方黄字「未上黑名单，但已被识别为机房/代理类 IP」删除（灰字来源行保留），「数据库位置，仅供参考」与「综合风险分 · 越低越好 ?」两行全删。以下为 v111 说明——测完黄色提示条移出首屏四卡、放折叠线下方与测速记录相邻，出现不再顶动首屏布局与顶部节点胶囊；文案精简单行「延迟偏高，可关闭代理后对比测速」；表盘折线下移收高，与「本次曲线」文字留足间距不穿字。以下为 v110 说明——修四卡下方仍露细边：改确定性布局：首屏区高度钉死为视口高、权重填充把四卡底边钉在底栏上方，下一张卡完全在折叠线下，任何高度都不露边，不再靠推算公式。以下为 v109 说明——四卡再下移 22dp。以下为 v108 说明——撤回 v103 基线再改：v104–v107 的表盘收缩/记录上移/按钮腾位/表盘上移全部撤销，回到 v103 布局；只改一处——竖屏测速页四卡整体下移，首屏完整露到四卡为止，下方网站测通与测速记录推到折叠线下不露边、不被底栏压半截，滚动查看；下移量按视口高动态计算，真机高度不同也成立，大字体自动扣减；表盘尺寸恒定、按钮与底栏按 v103 原样；IP 页风险标记六卡去掉外层大框，六卡直接放、标题行保留；泄露页「什么是泄露」卡改默认收起只露标题行，点开展开全文。以下为 v103 说明——修字体缩放裁数值：测速记录小数/延迟在平板大字体下被固定列宽裁掉，现列宽随缩放长、整行超宽字号等比缩小兜底，数值完整；卡片间隙全界面统一 6dp 细缝，六卡/四卡/网站网格横竖同距、等宽等高，外角圆弧内角四方拼合成整块；网站测通补 Instagram 与 Reddit，14→16 项补满 4×4。以下为 v102 说明——小屏不横屏、大屏横屏自适应：手机锁竖屏，平板可横竖旋转进横屏布局；旋转不重建页面，测速状态不丢。以下为 v101 说明——修复横屏不生效：删除竖屏锁定，手机和平板旋转即可进入横屏布局。以下为 v100 说明——横屏适配：平板/手机横屏测速页左右分栏，左芯片+表盘+按钮、右四卡+网站测通+测速记录可滚动，表盘按高度缩放不截断；IP 页与泄露页横屏限宽 800dp 居中不拉伸，底栏横屏限宽居中；竖屏布局冻结不变。以下为 v99 说明——泄露页对比改版：删总结下方「对比：代理开 vs 代理关」药丸，对比并入 DNS/WebRTC/IPv6 每张卡展开区多一行对侧基线（代理开时显示代理关基线、代理关时显示代理开对比），无基线数据不显示，状态不再与卡片重复；盾牌下总结结论行删除（与三卡重复），只留检测中/待检测/部分完成的进度小字。以下为 v98 说明——合并字号试版 v1–v6 全部改动：全界面字号字阶统一、卡标题同号、展开不跳字号；网站测通删重复徽章汇总分段点亮；删顶部提示行保大表盘、中心结论 15sp、本次曲线下挪、涨幅超 300% 改差值；测速记录去卡片胶囊化、上传浅紫蓝、折线去填充 Y 轴去 50、延迟抖动按主页面阈值着色，记录列表日期灰与节点同色、下载上传各带 Mbps 小数点对齐；DNS 解析器表格每行国旗 IP+运营商靠右、删地区列、IPv6 间距拉开、国内警告行红色置顶、概要右对齐。以下为 v97 说明——只改上传态顶部环境暗光：橄榄绿随上传切换极淡靛灰蓝、900ms 与表盘同速渐变，下载态保持绿；其他全不动。以下为 v96 说明——上传主色换浅紫蓝，表盘指针/曲线/上传卡同步，与偏高黄/较差红分开；激活卡改暗底+1dp亮色描边+10%微染色，不整块实色；停止按钮深炭灰底+红字红点；图标换绿到浅紫蓝声波图，与下载绿/上传浅紫蓝呼应，居中裁剪入圆形安全区；比例布局全不动。以下为 v95 说明——换声波箭头图标，主体居中裁剪；界面比例布局全不动。以下为 v94 说明——按键去玻璃边缘改实色，主按钮深绿实色渐变、次级按钮实色卡面、停止态实色浅红/暗红；比例布局表盘卡片全不动。以下为 v93 说明——三页卡片去玻璃改实色卡面，卡片边缘不再透色折射；比例大小布局表盘按钮全不动。以下为 v92 说明——底栏选中态改深绿实底融进墨绿页，不再暖灰褐跑色；IP 信息图标放大与测速/泄露视觉统一尺寸；去掉导航栏外边框，IP/泄露页按钮与导航不再叠成两条厚块。以下为 v91 说明——大盾牌勾去除只留波纹变色；泄露展开图标与未展开一致26dp类型图标只变色，检测中不变成省略号、泄露不变成感叹号；说明卡底垫修完整露出；风险分三行图标颜色与分数一致；主页表盘下载测完选站阶段指针自然回位停顿、颜色绿到浅紫蓝900ms渐变、上传从0对应起步；四卡下载/上传/延迟/抖动与表盘同步真实值不滞后。以下为 v90 说明——图标改：大盾牌原暗色波纹保留只变色，待检测灰盾、未发现泄露主页绿、有泄露琥珀、检测中琥珀，不换图形不加新动画；三行卡片绿勾换各自类型图标 DNS 地球/WebRTC 摄像头/IPv6，图标与右侧文字同色随真实结果（未见泄露绿、需留意/检测中琥珀、泄露红、未检测灰）；IP 详情风险分三行小图标不再重复，IPPure 地球/proxycheck 盾牌/本地估算房子，结构仍一致。以下为 v89 说明——综合分改三家算术平均，缺源按可用家数平均，问号与复制报告同公式手算对得上；有机房标记时评语最高只显示一般，环色黄绿偏黄与结论一致；来源行换行完整显示；地名去重如新加坡不再重复；测速页按钮上移约40px上下均衡。以下为 v88 说明——修 v87 两处：VPN 卡小字「数据库未识别为 VPN」被裁——六卡50→56dp、行高收紧，环高110→102dp 与行距让位，IP 详情标题首屏仍完整露出；圆环下评语恢复，机房/blackbox 时也显示纯净/一般/高危；有标记低分环色绿黄之间收到不偏黄。交付前按手机尺寸渲染预览截图逐项核对裁切/遮挡/评语/颜色。以下为 v87 说明——IP 页遮挡根治：主卡两行灰字并一行、圆环高120→110dp、风险六卡54→50dp、主卡与风险卡内边距收1dp，IP 详情标题首屏完整露出不被按钮区裁半截，展开后来源行完整露出；详情风险分进度条改三线式与圆环一致，中间主线亮两边细线暗白芯压主线弧端小光珠，长度=风险分颜色阈值不变；右边分数改细体。以下为 v86 说明——IP 页收尾：详情展开等内容高度稳定后再自动滚到底，底部余量加大，来源行完整露出不被复制报告/刷新按钮压半截，来源列全六源含失败的 IPPure；主卡报错收一行灰字「综合分基于N个来源（IPPure暂不可用）」，失败原因放详情 IPPure 未知行下；机房定位加小字「数据库位置，仅供参考」；结论句改「未上黑名单，但已被识别为机房/代理类 IP」对上机房+blackbox 两黄标记，圆环保留不改光谱条；本地估算进度条下常显加分明细，原始数据行收进复制报告。以下为 v85 说明——IP 详情评分区三家口径一致：标题「风险分 · 越低越好」只写一次；本地估算改风险分，基础 0 分按标记加分（机房+30、代理+35、VPN+25、Tor+45、黑名单+40、滥用标记+20、blackbox+10，无标记 0/100），算法点开列每项；三行同结构同中性图标，右「分数/100 · 评语」，评语颜色统一 0–30 纯净绿/30–60 一般黄/60–100 高危红，条长=风险分；综合分改三家加权平均 IPPure×2+proxycheck×1+本地估算×1，问号说明与三行对得上，主卡评语不再「极度纯净」；类型统一只用「住宅」，徽章与详情一致；详情展开自动滚到底，来源行不被按钮压。以下为 v84 说明——IP 页下方遮挡修：卡间/圆环高/风险六卡高/详情卡内边距收紧，IP 详情行首屏完整露出不被复制报告/刷新按钮压；综合分圆环去掉外延刻度，显示条改三线原理参考主页表盘——中间主线亮、两边细线暗，弧长仍按分数/100、颜色随分数柔和变化、光珠在弧端、分数居中。以下为 v83 说明——IP 页综合分圆环改方案三：整圆环 360°、弧从顶部顺时针按综合分比例、弧端光珠白芯、外圈窄刻度环贴近主环、短细刻度点亮随弧、分数居中加 /100；弧长与刻度点亮长度=分数/100整圆比例、光珠在弧端，色彩随分数0–30绿/30–60黄/60+红柔和版，刷新动画到新分数，环放大保持；颜色控制不用饱和亮黄绿，沿用现有柔和色与结论句同源，发光克制，浅深两色。以下为 v82 说明——泄露检测中状态色改用第一页上传琥珀（深#FFA726/浅#B45309）：盾牌、检测中文字、三卡检测中、进度条统一琥珀，不再青色；IP 页综合分圆环改与第一页仪表同语言：270°细弧轨道、虚线外圈、分段环、刻度、三条细线、光珠标记，分数色与结论一致；顺手修泄露检测中 IPv6 出口行仍露（只检测完成后详情露）、说明卡 DoH 行被按钮压（雷达与说明卡压缩）；IP 圆环放大、主卡出口 IP/地区/综合风险分等字迹按比例缩小，风险标记卡行距与六卡高度收紧，卡底完整露出不与复制报告/刷新按钮重叠。以下为 v81 说明——修 IP 页风险六卡高度不一致：六卡固定同高，VPN 小字保留不撑高，图标统一对齐；其他不动。以下为 v80 说明——泄露页下方布局收拾：代理提示与 DoH 一行并进「什么是泄露」说明卡，IPv6 出口行收进检测后详情，三卡内边距收紧同高对齐；其他页、判定、语义不动。以下为 v79 说明——v76 定版 + 两处语义修改：IP 主卡地区上方加出口 IP 行，标经代理/直连真实出口，默认遮蔽并与顶部猴子联动记住状态；删圆环内「机房 IP」，与右上角机房标签不重复。以下为 v76 说明——修 DNS 判定跳变：没基线也没见国内解析器判绿色「未见泄露」；国内/基线解析器占多数才直接判泄露，少数台命中复测一轮再现才判，抽样偶发不翻转；基线取出现最多的运营商不被随机首台覆盖；修复建议只在真泄露时出现）
+const val SETTINGS = """版本：FreePing v146（合并曲线试版v9定型：实时波形曲线、4场景图标+5评分点三态、圆心下载大数字、状态小字表盘内圈底部、表盘放大、数值同源、弧对数校准、幽灵三角、DNS照相机图标、延迟色80/200。以下为试版v9说明——状态小字下移至表盘内圈底部0/1000刻度数字下方居中，其他保持v8。以下为试版v8说明——状态小字移入表盘内圈Mbps下方极淡居中，表盘外原行去掉、场景图标条上移收紧，表盘比例保持v7。以下为试版v7说明——表盘放大、场景5点三态、未测清旧曲线。以下为试版 v6（弧端点圆点收至与9dp弧轨同宽居中贴轨、表盘圆心上移状态小字与弧尾分离不穿字、下载/上传曲线末点严格落当前/最终展示值且阶段收尾衰减样本修剪、场景图标条测速中常显上次/中性不留空、图标下5评分点点亮数=分数、幽灵三角恒绿贴弧。以下为试版v5说明——数值同源圆心/卡片/弧同一展示值完成态吸附最终值、弧刻度段内对数插值校准、三角去绿晕底、场景评分加权对齐延迟色档、活跃卡去泛绿底、空态去蓝线残留、表盘放大间距收紧状态小字收窄。以下为试版v4说明——（完成态弧严格落最终下载值+翠绿渐变、圆心改最终下载大数字、新增4场景评分条、波形中值+滑动平均去毛刺、延迟色统一80/200、DNS泄漏行图标换照相机；最终打磨删中心脉冲环、场景图标去文字点击气泡、波形线宽1.4dp、活跃卡描边弱化非活跃0.65。以下为试版v3说明——脉冲环/幽灵三角/波形定稿A。以下为试版 v2（基线 v145；修 v1 无历史看不到曲线：下载/上传卡曲线改测速中实时采样（区间速率平滑、每150ms一点保留36点、纵轴峰值平滑扩展），测完保留本次曲线，未测速有历史显示历史、无历史极淡网格+虚线底轨；整宽平滑曲线+细网格+渐变填充，下载翠绿上传蓝紫；其余与 v145 相同。以下为试版 v1 说明——只改下载/上传卡曲线：整宽平滑曲线+细网格+曲线下渐变填充，下载翠绿上传蓝紫，空态只留虚线底轨。以下为 v145 说明——开源收尾：设置页外观/隐私/数据/关于4组真实功能；浅色顶带与空态Mbps/指针红色残留修复；黑名单已检测未查到显示未知；空态卡片不残留历史曲线。以下为 v144 说明——修IPv6泄漏面板IPv4出口错显IPv6地址：该行严格只显IPv4、出口为IPv6时显示未获取；公网IPv6标签与右侧地址第一行顶部对齐；警告状态彩色Emoji换琥珀线条警告图标。以下为 v143 说明——表盘动态优化：单条平滑主渐变弧轨+贴合弧轨中心发光端点，去多余细亮线/多层同心光圈/分段环/内弧/拖尾/指针，刻度不被压；移除表盘中央本次曲线，中央数字与完成结论留呼吸空间且结论淡入；阶段色统一——延迟琥珀、下载翠绿渐变、上传表盘与上传卡边框/图标/折线同蓝紫渐变；指针/弧轨/中央数值300ms缓动同步、扫过刻度提亮、测速中端点呼吸、阶段色300ms过渡、实时进度等宽数字防抖；下载/上传卡已出结果不再误显待测量（已完成/测量中），非活跃卡压暗回调更可读。以下为 v142 说明——四段式布局重构根治遮挡+检测页细节：顶栏与状态栏无缝统一微光、DNS解析器IPv4双列IPv6单列完整显示且抽样一台改示例解析器、检测进度内嵌按钮翠绿填充、IPv6面板本机地址结构化行+接口胶囊且删重复出口总结行、IP详情网络区同显IPv4/IPv6与IPPure走IPv6说明及风控标记+10与IP类型机房IP及风险分实心填充条、键值冒号统一与胶囊字提亮、Hero空态去留白；四段式：顶栏实色恒定高+分割线不随滚动收起、中间滚动区weight占满剩余空间下边界停在主按钮栏上方、主按钮栏与底栏各为独立实色占位行且底栏处理手势条安全区；移除浮层环境光、页底羽化与滚动渐变遮罩，不再估算paddingBottom；检测评分卡来源行空态不预留高度自适应、表盘待测光环收小且占位改细短横。测速页首屏锁定：测速页手机竖屏首屏区精确锁定视口高，表盘区权重吸收高度差——空间紧时表盘等比收缩、四卡永远锚定固定按钮上方完整露出，下一张卡恒在折叠线下不露边；不再靠 heightIn 保底与像素推算，真机视口偏矮或大字体四卡长高也不再被按钮区压出残边。以下为 v141 说明——全界面卡片阴影残留清理：删未使用的液态玻璃阴影/高光描边死代码，卡片光晕、上下羽化与呼吸染色叠层全部去掉；四卡激活、六卡、网站小卡描边改单层统一 0.5dp 细线，不再双描边或描边被底色盖出毛边；半透明卡面（顶栏齿轮、节点胶囊、六卡语义底、网站封堵底、弹窗）落成不透明实色，弹窗与根 Surface 阴影/色调高度归零；环境光收弱、浅色光晕改顶部居中并删底部两圈光斑，底栏去整块底色只留选中胶囊，页底羽化与滚动遮罩收短收淡，浅深两色卡边干净统一。以下为 v140 说明——修两页左上角裁剪残留白边：页底改全宽贴边、上下边缘羽化渐入融回顶部环境光晕，不再内缩硬切形成左上角亮边，内容边距与滑动防穿透不变；检测页首卡光晕改在描边之下绘制，左上描边不再被刷亮。以下为 v139 说明——修检测完成态 IP 详情被主按钮遮挡：首卡来源行高度常驻预留，完成态不再跳高顶出半行；六卡与泄漏/IP 详情行距收紧，完成态整页装下 IP 详情完整露出；小屏/大字体仍溢出时检测结束自动滚一小段定位到底。以下为 v138 说明——换装新图标：声波箭头图标颜色与工具翠绿统一、自适应图标背景 #0B1110；修滑动重叠：每页加不透明渐变底并裁剪到页界、主按钮改按 settledPage 切换滑动中不中途翻字，两页不再穿透叠字按钮字叠。以下为 v137 说明——收尾细节打磨：检测页未见泄漏用词统一、IPv6泄漏标题、风险分分级改低风险/中低风险/风险偏高/高风险并标风险分；测速上次变化0%改持平中性灰、去状态绿点、主按钮绿饱和收敛；网站测通未知统一琥珀、不可访问玻璃红底细描边；记录数值单位间距统一、折线低峰值动态纵轴且峰值标签避网格线；滚动底部留白、主按钮上方渐变遮罩、顶栏滚动细分割线；逻辑不变。以下为 v136 说明——完整UI改版、表盘不动：深空暗色渐变+顶部翠绿微光、卡片细描边、两页主按钮统一底栏上方48dp圆角16三态、底栏轻量图标胶囊、节点胶囊居中常显、四卡收紧88/80dp卡底折线与时钟/波形图标、检测页Hero评分环说明（分数越低越纯净不反转）、六宫格纯中文命名待检测、四项合并单卡分割线、WebRTC盾牌/IPv6网格图标、顶栏本机VPN已连接；功能逻辑不变。以下为 v135 说明——表盘借 nPerf 光晕刻度思路：刻度逐根点亮带光晕、内弧光珠、细指针，尺寸布局冻结；整体配色深青薄荷：深色底 #062B2E、卡 #0B3D40、主色下载 #3DFFB8、上传 #38D6E8，浅色独立设计底 #EFFAF6 白卡深青字主色压深；名称图标功能不变。以下为 v134 说明——断开测速与检测页首卡关联：测速 startTest 不再 fetchIp，只点开始检测才查 IP；顶栏 VPN 状态行字体 14→12sp。以下为 v133 说明——DNS 检测修 fake-ip 冲突：bash.ws 子域名改 TXT 原始查询绕过 fake-ip 拦截、整轮为空换新 ID 重测、失败兜底 dnsleak.dev；六卡与首卡间距与下方一致：六卡首行去掉叠加的顶距，外层列距 CardGap 即为首卡到六卡间距，与六卡行距及下方卡距统一 6dp。以下为 v132 说明——六卡未测前参考首页四卡改白卡面、撤掉 v131 加的边框，浅色未知态不再灰绿看不清，已标记/未标记语义色保留；检测页遮挡改整体上移：卡片大小不变，收顶栏与按钮区空档、进度条收进按钮下方间隙不再预留撑高，内容整体上移约34dp，检测后 IP 详情完整露出不被按钮压；滑动过渡修重叠穿透：撤两页缩放半透明淡入、页与按钮区裁剪到界、检测按钮常驻组合随滑动淡入不中途突然出现、顶栏收放改 settledPage、底栏选中色只归一侧且撤选中放大，滑动中不再两页叠字与选中态叠。以下为 v131 说明——修检测页遮挡与六卡顺序：检测中进度条高度常驻预留、按钮区预留高同步加大，按钮不再压住 IP 详情卡只露上半截，布局不跳；六卡恢复固定原顺序代理/VPN/Tor/机房/blackbox/黑名单，不再按已标记排序把 blackbox 顶到第一；浅色六卡底色加深并加语义色描边，与浅背景区分。以下为 v130 说明——顶栏改版测速/检测通用：去掉单独网络状态卡片与🙈表情，标题区两行——第一行 FreePing+标准线性齿轮（24dp，线宽同底栏），第二行 14sp 灰白小字只显示网络状态不显示检测/测速结果，圆点 VPN 已开绿、未开灰、无网红；标题区上下内边距各 12dp、与第一块内容留 16dp，下方内容上移填补原状态卡；页面滚动时标题区收成一行只留 FreePing+设置，背景半透明深色；出口 IP 显示放检测页首卡与 IP 详情，顶栏不放；顶栏与手机状态栏分界线取消（状态栏透明、背景延展过渡），底栏不动。以下为 v129 说明——顶栏复制按钮取消，小猴子保留；IP 详情行改与 DNS/WebRTC/IPv6 三行同图形：圆形图标底+标题+右侧箭头，空态不显示「未检测」，检测后运营商·ASN 保留。以下为 v128 说明——代理测速无胶囊底只灰字显示，只在测速进行时出现，静止/完成淡出消失，行高占位保留布局不跳动。以下为 v127 说明——未检测空态语义修正：首卡左上与 IP 详情显示「未检测」、两页共用顶栏不显示「获取中…/检测中…」、主页网站测通空态显示「未检测」，检测进行中才显示查询/获取中；「暂无分数」只留环下一处，环内不再重复；「本次曲线」文字与折线波峰固定 8dp 间距，波峰最高不碰字。以下为 v126 说明——关闭首卡自动检测：打开 app/进检测页不自动 fetchIp，只点开始检测按钮才检测；顶栏状态与记录刷新保留。以下为 v125 说明——修可展开卡按压内卡边：网站测通/测速记录/DNS·WebRTC·IPv6三行/IP详情全部可点击展开卡，卡头贴齐卡边、水波裁剪到卡片圆角（折叠四角、展开上两角），不再透出内缩直角矩形；解析器列表/技术详情等子行水波同样裁圆角。以下为 v124 说明——首卡圆圈撤回正式版修改前 v121 状态，v122/v123 圆圈改动全部撤回，其余保持 v121。以下为 v121 说明——IP详情类型行图标随值变：住宅房子、机房服务器，商用大楼、移动波纹、VPN锁、Tor眼睛、未知仪表；本地估算房子换计算器，proxycheck盾牌换放大镜检查，与底栏检测盾牌不重复。以下为 v120 说明——六卡 VPN 小卡小字「数据库未识别为 VPN」删除，移入 IP 详情展开区「类型」组显示，语义保留。以下为 v119 说明——六卡「黑名单」小旗换禁止名单图标（名单文档+禁止圆斜线），与 blackbox 小旗不重复，blackbox 不动；三条泄露行标题去「泄露」二字，只留 DNS / WebRTC / IPv6。以下为 v118 说明——六卡「代理 Proxy」小盾牌换绕路转发图标（虚线弯路+两端点），与底栏「检测」盾牌不重复，底栏不动。以下为 v117 说明——首卡「出口IP（经代理）」标签整行删除。以下为 v116 说明——检测页删「泄露检测」标题行，三条泄露行保留；首卡保持 v115 原样，右上角复制图标取消，出口IP行只留标签不显示IP数字，顶栏状态卡复制图标调小，「什么是泄露」整卡删除。以下为 v115 说明——修 v114 滑动闪退：底栏按钮区高度插值在两 Tab 下数组越界，改线性插值。以下为 v114 说明——大整合：IP信息+泄露检测合并为「IP 与安全」单页，底栏精简2 Tab（测速/IP与安全）；单页纵向滚动：IP纯净度概览（复制报告精简为概览卡右上角图标）→风险标记2×3网格压矮→泄露检测区（标题+DNS/WebRTC/IPv6三条紧凑可展开行默认收起，DNS展开按国家+ASN分组双列纯IP网格，什么是泄露入口）→IP详情；底部通栏单主按钮开始/重新检测同时刷新IP与三项泄露，移除双按钮。以下为 v113 说明——表盘内「本次曲线」折线收窄至内圆直径约一半、左右居中，两端与刻度0/1000各留空隙不触碰；文字与折线整体上移8dp，保持间距互不压线，测试中与完成态同位。以下为 v112 说明——修测试中「本次曲线」被绿折线遮挡穿字：仅测试中折线下移14dp、标签上移12dp，合计拉开26dp；完成态保持 v111 原样不破坏；IP页六卡上方标题行整行删除，综合风险分下方黄字「未上黑名单，但已被识别为机房/代理类 IP」删除（灰字来源行保留），「数据库位置，仅供参考」与「综合风险分 · 越低越好 ?」两行全删。以下为 v111 说明——测完黄色提示条移出首屏四卡、放折叠线下方与测速记录相邻，出现不再顶动首屏布局与顶部节点胶囊；文案精简单行「延迟偏高，可关闭代理后对比测速」；表盘折线下移收高，与「本次曲线」文字留足间距不穿字。以下为 v110 说明——修四卡下方仍露细边：改确定性布局：首屏区高度钉死为视口高、权重填充把四卡底边钉在底栏上方，下一张卡完全在折叠线下，任何高度都不露边，不再靠推算公式。以下为 v109 说明——四卡再下移 22dp。以下为 v108 说明——撤回 v103 基线再改：v104–v107 的表盘收缩/记录上移/按钮腾位/表盘上移全部撤销，回到 v103 布局；只改一处——竖屏测速页四卡整体下移，首屏完整露到四卡为止，下方网站测通与测速记录推到折叠线下不露边、不被底栏压半截，滚动查看；下移量按视口高动态计算，真机高度不同也成立，大字体自动扣减；表盘尺寸恒定、按钮与底栏按 v103 原样；IP 页风险标记六卡去掉外层大框，六卡直接放、标题行保留；泄露页「什么是泄露」卡改默认收起只露标题行，点开展开全文。以下为 v103 说明——修字体缩放裁数值：测速记录小数/延迟在平板大字体下被固定列宽裁掉，现列宽随缩放长、整行超宽字号等比缩小兜底，数值完整；卡片间隙全界面统一 6dp 细缝，六卡/四卡/网站网格横竖同距、等宽等高，外角圆弧内角四方拼合成整块；网站测通补 Instagram 与 Reddit，14→16 项补满 4×4。以下为 v102 说明——小屏不横屏、大屏横屏自适应：手机锁竖屏，平板可横竖旋转进横屏布局；旋转不重建页面，测速状态不丢。以下为 v101 说明——修复横屏不生效：删除竖屏锁定，手机和平板旋转即可进入横屏布局。以下为 v100 说明——横屏适配：平板/手机横屏测速页左右分栏，左芯片+表盘+按钮、右四卡+网站测通+测速记录可滚动，表盘按高度缩放不截断；IP 页与泄露页横屏限宽 800dp 居中不拉伸，底栏横屏限宽居中；竖屏布局冻结不变。以下为 v99 说明——泄露页对比改版：删总结下方「对比：代理开 vs 代理关」药丸，对比并入 DNS/WebRTC/IPv6 每张卡展开区多一行对侧基线（代理开时显示代理关基线、代理关时显示代理开对比），无基线数据不显示，状态不再与卡片重复；盾牌下总结结论行删除（与三卡重复），只留检测中/待检测/部分完成的进度小字。以下为 v98 说明——合并字号试版 v1–v6 全部改动：全界面字号字阶统一、卡标题同号、展开不跳字号；网站测通删重复徽章汇总分段点亮；删顶部提示行保大表盘、中心结论 15sp、本次曲线下挪、涨幅超 300% 改差值；测速记录去卡片胶囊化、上传浅紫蓝、折线去填充 Y 轴去 50、延迟抖动按主页面阈值着色，记录列表日期灰与节点同色、下载上传各带 Mbps 小数点对齐；DNS 解析器表格每行国旗 IP+运营商靠右、删地区列、IPv6 间距拉开、国内警告行红色置顶、概要右对齐。以下为 v97 说明——只改上传态顶部环境暗光：橄榄绿随上传切换极淡靛灰蓝、900ms 与表盘同速渐变，下载态保持绿；其他全不动。以下为 v96 说明——上传主色换浅紫蓝，表盘指针/曲线/上传卡同步，与偏高黄/较差红分开；激活卡改暗底+1dp亮色描边+10%微染色，不整块实色；停止按钮深炭灰底+红字红点；图标换绿到浅紫蓝声波图，与下载绿/上传浅紫蓝呼应，居中裁剪入圆形安全区；比例布局全不动。以下为 v95 说明——换声波箭头图标，主体居中裁剪；界面比例布局全不动。以下为 v94 说明——按键去玻璃边缘改实色，主按钮深绿实色渐变、次级按钮实色卡面、停止态实色浅红/暗红；比例布局表盘卡片全不动。以下为 v93 说明——三页卡片去玻璃改实色卡面，卡片边缘不再透色折射；比例大小布局表盘按钮全不动。以下为 v92 说明——底栏选中态改深绿实底融进墨绿页，不再暖灰褐跑色；IP 信息图标放大与测速/泄露视觉统一尺寸；去掉导航栏外边框，IP/泄露页按钮与导航不再叠成两条厚块。以下为 v91 说明——大盾牌勾去除只留波纹变色；泄露展开图标与未展开一致26dp类型图标只变色，检测中不变成省略号、泄露不变成感叹号；说明卡底垫修完整露出；风险分三行图标颜色与分数一致；主页表盘下载测完选站阶段指针自然回位停顿、颜色绿到浅紫蓝900ms渐变、上传从0对应起步；四卡下载/上传/延迟/抖动与表盘同步真实值不滞后。以下为 v90 说明——图标改：大盾牌原暗色波纹保留只变色，待检测灰盾、未发现泄露主页绿、有泄露琥珀、检测中琥珀，不换图形不加新动画；三行卡片绿勾换各自类型图标 DNS 地球/WebRTC 摄像头/IPv6，图标与右侧文字同色随真实结果（未见泄露绿、需留意/检测中琥珀、泄露红、未检测灰）；IP 详情风险分三行小图标不再重复，IPPure 地球/proxycheck 盾牌/本地估算房子，结构仍一致。以下为 v89 说明——综合分改三家算术平均，缺源按可用家数平均，问号与复制报告同公式手算对得上；有机房标记时评语最高只显示一般，环色黄绿偏黄与结论一致；来源行换行完整显示；地名去重如新加坡不再重复；测速页按钮上移约40px上下均衡。以下为 v88 说明——修 v87 两处：VPN 卡小字「数据库未识别为 VPN」被裁——六卡50→56dp、行高收紧，环高110→102dp 与行距让位，IP 详情标题首屏仍完整露出；圆环下评语恢复，机房/blackbox 时也显示纯净/一般/高危；有标记低分环色绿黄之间收到不偏黄。交付前按手机尺寸渲染预览截图逐项核对裁切/遮挡/评语/颜色。以下为 v87 说明——IP 页遮挡根治：主卡两行灰字并一行、圆环高120→110dp、风险六卡54→50dp、主卡与风险卡内边距收1dp，IP 详情标题首屏完整露出不被按钮区裁半截，展开后来源行完整露出；详情风险分进度条改三线式与圆环一致，中间主线亮两边细线暗白芯压主线弧端小光珠，长度=风险分颜色阈值不变；右边分数改细体。以下为 v86 说明——IP 页收尾：详情展开等内容高度稳定后再自动滚到底，底部余量加大，来源行完整露出不被复制报告/刷新按钮压半截，来源列全六源含失败的 IPPure；主卡报错收一行灰字「综合分基于N个来源（IPPure暂不可用）」，失败原因放详情 IPPure 未知行下；机房定位加小字「数据库位置，仅供参考」；结论句改「未上黑名单，但已被识别为机房/代理类 IP」对上机房+blackbox 两黄标记，圆环保留不改光谱条；本地估算进度条下常显加分明细，原始数据行收进复制报告。以下为 v85 说明——IP 详情评分区三家口径一致：标题「风险分 · 越低越好」只写一次；本地估算改风险分，基础 0 分按标记加分（机房+30、代理+35、VPN+25、Tor+45、黑名单+40、滥用标记+20、blackbox+10，无标记 0/100），算法点开列每项；三行同结构同中性图标，右「分数/100 · 评语」，评语颜色统一 0–30 纯净绿/30–60 一般黄/60–100 高危红，条长=风险分；综合分改三家加权平均 IPPure×2+proxycheck×1+本地估算×1，问号说明与三行对得上，主卡评语不再「极度纯净」；类型统一只用「住宅」，徽章与详情一致；详情展开自动滚到底，来源行不被按钮压。以下为 v84 说明——IP 页下方遮挡修：卡间/圆环高/风险六卡高/详情卡内边距收紧，IP 详情行首屏完整露出不被复制报告/刷新按钮压；综合分圆环去掉外延刻度，显示条改三线原理参考主页表盘——中间主线亮、两边细线暗，弧长仍按分数/100、颜色随分数柔和变化、光珠在弧端、分数居中。以下为 v83 说明——IP 页综合分圆环改方案三：整圆环 360°、弧从顶部顺时针按综合分比例、弧端光珠白芯、外圈窄刻度环贴近主环、短细刻度点亮随弧、分数居中加 /100；弧长与刻度点亮长度=分数/100整圆比例、光珠在弧端，色彩随分数0–30绿/30–60黄/60+红柔和版，刷新动画到新分数，环放大保持；颜色控制不用饱和亮黄绿，沿用现有柔和色与结论句同源，发光克制，浅深两色。以下为 v82 说明——泄露检测中状态色改用第一页上传琥珀（深#FFA726/浅#B45309）：盾牌、检测中文字、三卡检测中、进度条统一琥珀，不再青色；IP 页综合分圆环改与第一页仪表同语言：270°细弧轨道、虚线外圈、分段环、刻度、三条细线、光珠标记，分数色与结论一致；顺手修泄露检测中 IPv6 出口行仍露（只检测完成后详情露）、说明卡 DoH 行被按钮压（雷达与说明卡压缩）；IP 圆环放大、主卡出口 IP/地区/综合风险分等字迹按比例缩小，风险标记卡行距与六卡高度收紧，卡底完整露出不与复制报告/刷新按钮重叠。以下为 v81 说明——修 IP 页风险六卡高度不一致：六卡固定同高，VPN 小字保留不撑高，图标统一对齐；其他不动。以下为 v80 说明——泄露页下方布局收拾：代理提示与 DoH 一行并进「什么是泄露」说明卡，IPv6 出口行收进检测后详情，三卡内边距收紧同高对齐；其他页、判定、语义不动。以下为 v79 说明——v76 定版 + 两处语义修改：IP 主卡地区上方加出口 IP 行，标经代理/直连真实出口，默认遮蔽并与顶部猴子联动记住状态；删圆环内「机房 IP」，与右上角机房标签不重复。以下为 v76 说明——修 DNS 判定跳变：没基线也没见国内解析器判绿色「未见泄露」；国内/基线解析器占多数才直接判泄露，少数台命中复测一轮再现才判，抽样偶发不翻转；基线取出现最多的运营商不被随机首台覆盖；修复建议只在真泄露时出现）
 
 IP 页结论：环下方结论由 IPPure 评分与风险标记共同生成，优先级真黑名单（仅此橙红）> 代理/VPN/Tor > 机房（黄）> 评分≤20 适合日常使用（绿），blackbox 标记本身即识别为机房/代理，结论写未上黑名单但已被识别；风险卡机房/blackbox 命中黄、黑名单/代理/VPN/Tor 命中红；blackbox 标记来自 blackbox.ipinfo.app，Y 表示代理/机房标记，不是黑名单；风险标记共六项 2×3，第六项黑名单走公开 DNSBL（SpamCop/Barracuda/PSBL/blocklist.de）经 DoH 真查，任一源命中=有，至少两源未命中=无，查不到=未知不假判；住宅/广播/机房分类统一：机房/住宅是类型、广播是属性，冲突以 IPPure residential/broadcast 为准，详情住宅/广播保留、出口类型行已删（分类说明在类型分组标题旁），环中心数字缩小下移与绿弧留间隙，环中心标结论小字（越低越好只在标题）（有机房标记时环中心不再写机房 IP、与右上角标签不重复，blackbox 写已被标记，圆环绿黄之间与结论句同色），问号说明三家算术平均（缺源按可用家数平均）；详情「风险分 · 越低越好」三行同口径。
 
