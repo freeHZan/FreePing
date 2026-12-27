@@ -2875,21 +2875,14 @@ public class Engine extends ContextWrapper {
         return n % 2 == 1 ? s.get(n / 2) : (s.get(n / 2 - 1) + s.get(n / 2)) / 2.0;
     }
 
-    // v74 抖动根源：旧算法已是相邻样本差中位数（非极差），但慢成功样本未剔——
-    // HEAD 超时上限 5 秒，代理链路偶发卡顿的 800ms+ 样本全进样本池，
-    // 与正常样本交替时相邻差中位数也能到 408ms。改：相邻差平均 + 剔超时慢样本
-    // （超过中位数 2.5 倍且超过 800ms 的样本不参与，差值只算原本相邻且都保留的对）。
+    // v153 真实化（Reed 定真实优先）：抖动不剔慢样本，全部相邻差平均。
+    // 偶发卡顿的 800ms+ 样本如实拉高抖动，不再藏掉；旧 v74 剔除口径偏乐观已废。
     double jitterOf(List<Double> samples) {
         if (samples.size() < 2) return -1;
-        double med = median(samples);
-        double cap = Math.max(800.0, med * 2.5);
-        double sum = 0; int n = 0;
-        for (int i = 1; i < samples.size(); i++) {
-            double a = samples.get(i - 1), b = samples.get(i);
-            if (a > cap || b > cap) continue; // 超时慢样本剔除
-            sum += Math.abs(b - a); n++;
-        }
-        return n == 0 ? 0 : sum / n;
+        double sum = 0;
+        for (int i = 1; i < samples.size(); i++)
+            sum += Math.abs(samples.get(i) - samples.get(i - 1));
+        return sum / (samples.size() - 1);
     }
 
     // 延迟：HEAD 请求，不读 body，2xx/3xx 都算通；单次失败不中断整轮
@@ -2914,11 +2907,19 @@ public class Engine extends ContextWrapper {
                 if (fails >= 5 && samples.size() < 3)
                     throw new Exception("延迟请求连续失败。" + errors);
             } finally {
-                if (c != null) { activeConns.remove(c); c.disconnect(); }
+                // v153 延迟复用连接：不 disconnect，读尽响应回连接池，
+                // 后续样本免 TCP/TLS 握手偏差（首样本本就弃掉作预热）。
+                // 服务器主动关连接时下一样本新建连接、握手如实计入。
+                if (c != null) {
+                    activeConns.remove(c);
+                    try { InputStream in = c.getInputStream(); byte[] b = new byte[1024];
+                          while (in.read(b) > 0) {} in.close(); }
+                    catch (Exception ignored) { c.disconnect(); }
+                }
             }
             if (!samples.isEmpty()) {
                 final double cur = median(samples);
-                // v16 抖动跟延迟同批样本实时算；v74 相邻差平均+剔超时样本
+                // v16 抖动跟延迟同批样本实时算；v153 相邻差平均不剔慢样本
                 final double curJitter = jitterOf(samples);
                 ui.post(() -> {
                     pingText.setText(String.format(Locale.US, "%.0f", cur));
@@ -2933,7 +2934,7 @@ public class Engine extends ContextWrapper {
         if (cancelled) throw new InterruptedException("已取消");
         if (samples.size() < 5) throw new Exception("延迟样本太少：" + samples.size() + "。" + errors);
         double ping = median(samples);
-        return new double[]{ping, jitterOf(samples)}; // v74 相邻差平均+剔超时样本
+        return new double[]{ping, jitterOf(samples)}; // v153 相邻差平均不剔慢样本
     }
 
     // v71 四条路径智能选站：下载/上传 × 国内/代理，全部多站并行探速选最快，
@@ -3376,6 +3377,7 @@ public class Engine extends ContextWrapper {
         if (phaseFmt != null) gauge.mb = 0; // 正式下载/切站重测从 0 计，不串探速或上一站的 MB
         if (phaseFmt != null) setPhase(String.format(Locale.US, phaseFmt, active));
         long warmupBytes = -1;
+        long warmupAt = start + warmupMs;
         long lastEvalAt = start, lastEvalBytes = 0;
         while (System.currentTimeMillis() < deadline && !cancelled) {
             Thread.sleep(100);
@@ -3389,7 +3391,7 @@ public class Engine extends ContextWrapper {
                 for (HttpURLConnection c : conns) c.disconnect();
                 break;
             }
-            if (warmupBytes < 0 && elapsedMs >= warmupMs) warmupBytes = total.get();
+            if (warmupBytes < 0 && elapsedMs >= warmupMs) { warmupBytes = total.get(); warmupAt = now; } // v153 记实际快照时刻
             if (slowAbortMbps > 0 && warmupBytes >= 0 && elapsedMs >= warmupMs + 2500) {
                 double avg = (total.get() - warmupBytes) * 8.0
                         / ((elapsedMs - warmupMs) / 1000.0) / 1e6;
@@ -3432,14 +3434,19 @@ public class Engine extends ContextWrapper {
                     ui.post(() -> downText.setText(String.format(Locale.US, "%.1f", mbps)));
             }
         }
+        // v153 下载终值真实化：截止时刻先快照字节与时间，join 期间
+        // 截止后读到的字节不计入；分母用实际时间窗（快照时刻-预热快照时刻），
+        // 不用固定时长，消除轮询粒度与收尾读的偏差。
+        long endBytes = total.get();
+        long endAt = System.currentTimeMillis();
         for (HttpURLConnection c : conns) c.disconnect();
         joinAll(ts, durationMs <= 4500 ? 2000 : 3000);
         if (stationDown.get())
             throw new Exception(node.shortName + " 下载站不可用（"
                     + (firstErr[0] == null ? "无数据" : firstErr[0]) + "）");
-        if (warmupBytes < 0) warmupBytes = 0;
-        long counted = total.get() - warmupBytes;
-        double secs = (durationMs - warmupMs) / 1000.0;
+        if (warmupBytes < 0) { warmupBytes = 0; warmupAt = start; }
+        long counted = endBytes - warmupBytes;
+        double secs = Math.max(0.1, (endAt - warmupAt) / 1000.0);
         if (counted <= 0) throw new Exception("下载 0 字节"
                 + (firstErr[0] == null ? "" : "（" + firstErr[0] + "）"));
         return counted * 8.0 / secs / 1e6;
@@ -3469,6 +3476,11 @@ public class Engine extends ContextWrapper {
             double slowAbortMbps) throws Exception {
         final Err upErrors = new Err();
         final AtomicLong total = new AtomicLong(0);
+        // v153 上传真实化：终值只算服务器已响应确认的、且在预热后写出的字节；
+        // 在途缓冲/失败请求字节不计。lastConfirmAt 为最后一次确认时刻。
+        final AtomicLong confirmedPostWarmup = new AtomicLong(0);
+        final AtomicLong lastConfirmAt = new AtomicLong(0);
+        
         final AtomicLong okReqs = new AtomicLong(0);
         final AtomicLong httpErrReqs = new AtomicLong(0);
         final AtomicInteger allowedThreads = new AtomicInteger(Math.min(4, maxThreads));
@@ -3486,6 +3498,7 @@ public class Engine extends ContextWrapper {
                 new ConcurrentLinkedQueue<>();
         final long start = System.currentTimeMillis();
         final long deadline = start + durationMs;
+        final long warmupEndAt = start + warmupMs;
         final byte[] chunk = new byte[65536];
         Arrays.fill(chunk, (byte) 'x');
         final List<Thread> ts = new ArrayList<>();
@@ -3510,6 +3523,7 @@ public class Engine extends ContextWrapper {
                         OutputStream out = c.getOutputStream();
                         long blockCap = blockBytes.get();  // 本请求分块大小，下个请求用新值
                         long sentThisReq = 0;
+                        long sentPostWarmup = 0; // v153 本请求预热后写出字节
                         while (!cancelled && !circuitOpen.get()
                                 && System.currentTimeMillis() < deadline
                                 && sentThisReq < blockCap) {
@@ -3523,6 +3537,8 @@ public class Engine extends ContextWrapper {
                             out.write(chunk, 0, writeLen);
                             sentThisReq += writeLen;
                             total.addAndGet(writeLen);
+                            if (System.currentTimeMillis() >= warmupEndAt)
+                                sentPostWarmup += writeLen;
                         }
                         out.flush();
                         out.close();
@@ -3581,6 +3597,11 @@ public class Engine extends ContextWrapper {
                         }
                         okReqs.incrementAndGet();
                         lastOkAt.set(System.currentTimeMillis());
+                        // v153 服务器响应确认后才计入终值字节
+                        if (sentPostWarmup > 0) {
+                            confirmedPostWarmup.addAndGet(sentPostWarmup);
+                            lastConfirmAt.set(System.currentTimeMillis());
+                        }
                         synchronized (rateLock) {
                             consecutiveRateEpisodes[0] = 0;
                             okAtFirstRateEpisode[0] = -1;
@@ -3692,17 +3713,32 @@ public class Engine extends ContextWrapper {
                 ui.post(() -> upText.setText(String.format(Locale.US, "%.1f", mbps)));
             }
         }
+        // v153 截止后不立刻断开：等在途请求完成响应确认（正式测宽限3秒、
+        // 探速1.5秒），确认字节全计、分母含等待时间，吞吐不虚高也不虚低；
+        // 宽限内未确认的字节不计入终值。取消/熔断时立即断开不等。
+        if (!cancelled && !circuitOpen.get())
+            joinAll(ts, durationMs <= 4500 ? 1500 : 3000);
         for (HttpURLConnection c : localConns) {
             try { c.disconnect(); } catch (Exception ignored) {}
         }
-        joinAll(ts, durationMs <= 4500 ? 2000 : 3000);
+        joinAll(ts, 2000);
         if (slowAbortHit.get())
             throw new Exception("上传站速度过慢，切站重测");
         if (circuitOpen.get())
             throw new Exception("上传线路持续返回 HTTP 403/429，降路退避后仍不可用。" + upErrors);
         if (warmupBytes < 0) warmupBytes = 0;
-        long counted = total.get() - warmupBytes;
-        double secs = (durationMs - warmupMs) / 1000.0;
+        // v153 终值=服务器确认的预热后字节 ÷ (最后确认时刻-预热结束时刻)
+        long counted = confirmedPostWarmup.get();
+        double secs = lastConfirmAt.get() > warmupEndAt
+                ? (lastConfirmAt.get() - warmupEndAt) / 1000.0
+                : (durationMs - warmupMs) / 1000.0;
+        if (counted <= 0) {
+            // 极慢链路整轮无一请求完成确认：退回写出字节扣每路在途缓冲估算，
+            // 不拿 0 判死站；此分支为估算口径，已在说明中标注。
+            long written = total.get() - warmupBytes;
+            counted = Math.max(0, written - (long) maxThreads * 131072L);
+            secs = (durationMs - warmupMs) / 1000.0;
+        }
         if (counted <= 0) throw new Exception("上传 0 字节。" + upErrors);
         // 字节写出去了但每个完成请求都回错误码/拦截页：站无效，不拿这个数当速度
         if (okReqs.get() == 0 && httpErrReqs.get() > 0)

@@ -12,10 +12,22 @@ android {
         applicationId = "com.reed.speed2"
         minSdk = 26
         targetSdk = 34
-        versionCode = 146
-        versionName = "146.0"
+        versionCode = 153
+        versionName = "153.0"
     }
 
+    signingConfigs {
+        // Sign debug builds with the SAME keystore as the hand-built
+        // Java app (../build.sh), so a Compose build installs as an
+        // upgrade over the existing com.reed.speed instead of failing
+        // with a signature mismatch.
+        getByName("debug") {
+            storeFile = rootProject.file("../debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
 
     buildTypes {
         release {
@@ -41,6 +53,7 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             all {
+                it.systemProperty("robolectric.dependency.repo.url", "file:///home/hatch/workspace/android-build/robolectric-deps")
                 // preview-shot.sh 参数透传（只影响单元测试，不进 APK）
                 listOf("preview.page", "preview.light", "preview.out", "preview.fontScale").forEach { k ->
                     System.getProperty(k)?.let { v -> it.systemProperty(k, v) }
@@ -81,22 +94,3 @@ dependencies {
     testImplementation("androidx.compose.ui:ui-test-junit4")
     testImplementation("androidx.compose.ui:ui-test-manifest")
 }
-
-// 图标以 base64 文本存放在 ../assets-b64，构建前自动解码到 res（见 README）
-val decodeAssetsB64 by tasks.registering {
-    doLast {
-        val root = rootProject.file("assets-b64")
-        if (root.exists()) {
-            root.walkTopDown().filter { it.isFile && it.name.endsWith(".webp.b64") }.forEach { f ->
-                val rel = f.relativeTo(root).path.removeSuffix(".b64")
-                val out = rootProject.file(rel)
-                val bytes = java.util.Base64.getMimeDecoder().decode(f.readText())
-                if (!out.exists() || !out.readBytes().contentEquals(bytes)) {
-                    out.parentFile.mkdirs()
-                    out.writeBytes(bytes)
-                }
-            }
-        }
-    }
-}
-tasks.named("preBuild") { dependsOn(decodeAssetsB64) }

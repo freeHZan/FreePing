@@ -7,7 +7,8 @@ Android 测速与 IP / 泄漏检测工具（Kotlin Compose + Java 引擎）。
 ## 功能
 - 下载/上传/延迟/抖动测速、网站测通、测速记录
 - 实时波形曲线（下载/上传卡内）、4 场景评分（网页/游戏/视频/通话，5 点评分）
-- 当前版本 v146（versionCode 146）
+- 测速真实化：上传服务器确认计数、抖动不剔慢样本、延迟复用连接
+- 当前版本 v153（versionCode 153）
 - 出口 IP 风险分与标记、DNS/WebRTC/IPv6 泄漏检测、IP 详情
 - 深/浅色主题；检测只在点击按钮时联网
 
@@ -20,6 +21,9 @@ Android 测速与 IP / 泄漏检测工具（Kotlin Compose + Java 引擎）。
 - 仓库：https://github.com/freeHZan/FreePing
 - 本工具仅做测速与网络诊断，不提供代理/VPN 服务。
 - 第三方站点名称/图标归各自权利人所有，仅作连通性标识。
+
+## 第三方图标
+部分界面图标来自 Lucide（ISC License）。
 
 ## License
 MIT，见 LICENSE。
