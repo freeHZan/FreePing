@@ -12,8 +12,8 @@ android {
         applicationId = "com.reed.speed2"
         minSdk = 26
         targetSdk = 34
-        versionCode = 153
-        versionName = "153.0"
+        versionCode = 154
+        versionName = "154.0"
     }
 
     signingConfigs {
