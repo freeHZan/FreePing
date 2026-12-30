@@ -40,12 +40,20 @@ public class Engine extends ContextWrapper {
         for(int i=0;i<riskStatus.length;i++) riskStatus[i]=new BindText(this,"ipinfo");
         for(int i=0;i<svcStatus.length;i++){ svcStatus[i]=new BindText(this,"svc"); svcDetail[i]="等待检测…"; }
         ipHidden=getSharedPreferences("ui",MODE_PRIVATE).getBoolean("ip_hidden",true); // v79 默认遮蔽，猴子切换后记住
+        singleThread=getSharedPreferences("ui",MODE_PRIVATE).getBoolean("single_thread",false); // v160 单线程开关记住选择
         // v63 泄露对比：代理开/关各存一份最近结果（状态+关键IP），重启后仍可对比
         SharedPreferences lc=getSharedPreferences("leak_compare",MODE_PRIVATE);
         String co=lc.getString("on",""); leakCompareOn=co==null?"":co;
         String cf=lc.getString("off",""); leakCompareOff=cf==null?"":cf;
     }
     void refreshCopyIcons(){ notifyUi("buttons"); }
+    // v165 清除基线：文件与内存一起清，展开区立即不再显示旧对比基线（此前只清文件、重启前仍显旧值）
+    void clearBaselines() {
+        leakCompareOn = ""; leakCompareOff = "";
+        for (String name : new String[]{"dns_baseline", "leak_compare", "station_cache"})
+            getSharedPreferences(name, MODE_PRIVATE).edit().clear().apply();
+        notifyUi("leak");
+    }
     void notifyUi(String k){ ui.post(()->{ if(listener!=null) listener.onUi(k); }); }
     public void init(){ refreshNet(); refreshHistory(); fetchIp(); }
     public static class BindText { String text=""; int color=0; int vis=View.VISIBLE; boolean enabled=true; final Engine eng; final String key;
@@ -174,6 +182,7 @@ public class Engine extends ContextWrapper {
     BindText statusText, modeText, phaseText, downText, upText, pingText, jitterText;
     String netLabel = "检测中…", ipLabel = "获取中…", ipSource = "";
     boolean ipHidden = false;
+    public volatile boolean singleThread = false; // v160 单线程模式：下载/上传各 1 路（设置开关，默认关=动态多路）
     BindText ipEyeBtn;
     boolean speedDone = false, leakDone = false;
     BindText ipInfoText;
@@ -196,6 +205,7 @@ public class Engine extends ContextWrapper {
     BindText ipLocBig, ipTypeBadge, ipOrgRow, ipAsnRow, ipRiskRow, ipV6Row;
     BindText ippureDetail, ipResRow, ipBcastRow, ipEstimateRow;
     BindText[] riskStatus = new BindText[6];
+    public volatile int dnsblHits = -1, dnsblAnsweredCount = 0; // v159 黑名单数量口径（命中/已答源数）
     // 服务检测（v103 共 16 项，4×4 补满 Instagram/Reddit）：真实接口真测，YouTube 拆官方/PipePipe，图标打包本地
     static final String[][] SERVICES = {
         {"ChatGPT", "https://api.openai.com/v1/models", "svc_chatgpt"},
@@ -1803,6 +1813,8 @@ public class Engine extends ContextWrapper {
             setRisk(3, isHosting ? Boolean.TRUE
                     : (typeRaw != null || fDatacenter != null) ? Boolean.FALSE : null);
             setRisk(4, blackboxY);
+            dnsblAnsweredCount = dnsblAnswered[0];
+            dnsblHits = blacklistSrc.length() == 0 ? 0 : blacklistSrc.toString().split("、").length;
             setRisk(5, blacklist); // v67 第六项真黑名单（DNSBL）
         }).start();
     }
@@ -2952,6 +2964,16 @@ public class Engine extends ContextWrapper {
         return n.shortName.replace("备用站（", "").replace("）", "");
     }
 
+    // v160 动态多路对齐主流（Ookla 最少 4 路动态扩展、保留单连接模式）：
+    // 默认下载 4 路起步按单路速度加路最高 12、上传 4 路起步按速度阶梯扩 6/8；
+    // 单线程模式探速与正式测全程 1 路，对比单连接实际速度。好站缓存按模式分开存，
+    // 单/多路速度口径不同不混用。
+    int threadsFor(int maxThreads) { return singleThread ? 1 : maxThreads; }
+    String cacheSuffix() { return singleThread ? "_single" : ""; }
+    String modeLabel(String base, Node node) {
+        return base + " · " + stationLabel(node) + (singleThread ? " · 单线程" : "");
+    }
+
     // 并行探下载：所有候选站同时短测 2.5 秒（预热 0.7 秒不计，每站最高 4 路），按速度排序。
     // 并行会分带宽，探速绝对值偏低，但排名反映各站当前快慢；正式测再用慢站切站兜底。
     // 上次好站缓存：正式测成功的站记下（站名|速度|时间），7 天内优先短验，
@@ -2980,7 +3002,7 @@ public class Engine extends ContextWrapper {
                 if (!stationLabel(cand).equals(cache[0])) continue;
                 setPhase("智能选站中（优先验上次好站 " + cache[0] + "）…");
                 try {
-                    double mbps = measureDownload(cand, new Err(), 4, 2000, 500, null);
+                    double mbps = measureDownload(cand, new Err(), threadsFor(4), 2000, 500, null);
                     double cachedMbps = Double.parseDouble(cache[1]);
                     if (mbps >= Math.max(80, cachedMbps * 0.6)) {
                         List<Ranked> ranked = new ArrayList<>();
@@ -3003,7 +3025,7 @@ public class Engine extends ContextWrapper {
             final int idx = i;
             ts[i] = new Thread(() -> {
                 try {
-                    double mbps = measureDownload(cands[idx], new Err(), 4, 4000, 1000, null);
+                    double mbps = measureDownload(cands[idx], new Err(), threadsFor(4), 4000, 1000, null);
                     results[idx] = new Ranked(cands[idx], mbps);
                 } catch (Exception e) {
                     if (!cancelled) errors.add(stationLabel(cands[idx]) + " 下载探速失败: " + e);
@@ -3028,7 +3050,7 @@ public class Engine extends ContextWrapper {
                 if (!cand[0].equals(cache[0])) continue;
                 setPhase("智能选站中（优先验上次好站 " + cache[0] + "站）…");
                 try {
-                    double mbps = measureUpload(cand[1], 4, 1800, 400, false, true, null);
+                    double mbps = measureUpload(cand[1], threadsFor(4), 1800, 400, false, true, null);
                     double cachedMbps = Double.parseDouble(cache[1]);
                     if (mbps >= Math.max(25, cachedMbps * 0.6)) {
                         List<Ranked> ranked = new ArrayList<>();
@@ -3050,7 +3072,7 @@ public class Engine extends ContextWrapper {
             final int idx = i;
             ts[i] = new Thread(() -> {
                 try {
-                    double mbps = measureUpload(cands[idx][1], 4, 3500, 800, false, true, null);
+                    double mbps = measureUpload(cands[idx][1], threadsFor(4), 3500, 800, false, true, null);
                     results[idx] = new Ranked(cands[idx][0], cands[idx][1], mbps);
                 } catch (Exception e) {
                     if (!cancelled) errors.add(cands[idx][0] + " 上传探速失败: " + e);
@@ -3093,7 +3115,7 @@ public class Engine extends ContextWrapper {
             ui.post(() -> modeText.setText(base + " · 智能选站中"));
             Err probeErr = new Err();
             List<Ranked> ranked = probeDownloadParallel(cands, probeErr,
-                    vpn ? "down_proxy" : "down_domestic");
+                    vpn ? "down_proxy" + cacheSuffix() : "down_domestic" + cacheSuffix());
             if (ranked.isEmpty())
                 throw new Exception((vpn ? "代理" : "本地") + "下载站都探不通。" + probeErr);
             runTest(ranked, vpn, base);
@@ -3113,13 +3135,13 @@ public class Engine extends ContextWrapper {
         Err errors = new Err();
         double ping = -1, jitter = -1, down = -1, up = -1;
         Node node = ranked.get(0).node;
-        String mode = base + " · " + stationLabel(node);
+        String mode = modeLabel(base, node);
         try {
             // 延迟在选中的下载站上测；该站延迟测不通就顺位换下一名
             Exception lastPingErr = null;
             for (int i = 0; i < ranked.size(); i++) {
                 node = ranked.get(i).node;
-                mode = base + " · " + stationLabel(node);
+                mode = modeLabel(base, node);
                 final String m0 = mode;
                 ui.post(() -> modeText.setText(m0));
                 setPhase("测延迟中（" + node.name + "）…");
@@ -3149,13 +3171,13 @@ public class Engine extends ContextWrapper {
             int downAttempts = Math.min(3, ranked.size());
             for (int i = 0; i < downAttempts; i++) {
                 node = ranked.get(i).node;
-                mode = base + " · " + stationLabel(node);
+                mode = modeLabel(base, node);
                 final String m1 = mode;
                 ui.post(() -> modeText.setText(m1));
                 setPhase("测下载中（" + stationLabel(node) + "，自适应并发，约 10 秒）…");
                 try {
-                    down = measureDownload(node, errors, 12, 10000, 1000,
-                            "测下载中（" + stationLabel(node) + "，自适应 %d 路，约 10 秒）…",
+                    down = measureDownload(node, errors, threadsFor(12), 10000, 1000,
+                            "测下载中（" + stationLabel(node) + (singleThread ? "，单线程，约 10 秒）…" : "，自适应 %d 路，约 10 秒）…"),
                             slowAbortThreshold(ranked, i));
                     lastDownErr = null;
                     break;
@@ -3168,7 +3190,7 @@ public class Engine extends ContextWrapper {
                 }
             }
             if (lastDownErr != null) throw lastDownErr;
-            saveStationCache(vpn ? "down_proxy" : "down_domestic", stationLabel(node), down);
+            saveStationCache(vpn ? "down_proxy" + cacheSuffix() : "down_domestic" + cacheSuffix(), stationLabel(node), down);
             if (cancelled) throw new InterruptedException("已取消");
             final double fd = down;
             ui.post(() -> {
@@ -3186,7 +3208,7 @@ public class Engine extends ContextWrapper {
                     : DOMESTIC_UPLOAD_CANDIDATES;
             Err upProbeErr = new Err();
             List<Ranked> upRanked = probeUploadParallel(upCands, upProbeErr,
-                    vpn ? "up_proxy" : "up_domestic");
+                    vpn ? "up_proxy" + cacheSuffix() : "up_domestic" + cacheSuffix());
             boolean upProbeFallback = upRanked.isEmpty();
             if (upProbeFallback) {
                 // 都探不通仍拿第一候选正式测（正式测时长更长还有机会通），标注仅供参考
@@ -3205,9 +3227,9 @@ public class Engine extends ContextWrapper {
                 setPhase("测上传中（" + station.name + "站，自适应并发，约 "
                         + (vpn ? 8 : 10) + " 秒）…");
                 try {
-                    up = measureUpload(station.url, 8, vpn ? 8000 : 10000, vpn ? 500 : 1500,
+                    up = measureUpload(station.url, threadsFor(8), vpn ? 8000 : 10000, vpn ? 500 : 1500,
                             true, true,
-                            "测上传中（" + station.name + "站，自适应 %d 路，约 "
+                            "测上传中（" + station.name + "站，" + (singleThread ? "单线程" : "自适应 %d 路") + "，约 "
                                     + (vpn ? 8 : 10) + " 秒）…",
                             slowAbortThreshold(upRanked, i));
                     upStationName = station.name;
@@ -3221,7 +3243,7 @@ public class Engine extends ContextWrapper {
                 }
             }
             if (lastUpErr != null) throw lastUpErr;
-            saveStationCache(vpn ? "up_proxy" : "up_domestic", upStationName, up);
+            saveStationCache(vpn ? "up_proxy" + cacheSuffix() : "up_domestic" + cacheSuffix(), upStationName, up);
             if (cancelled) throw new InterruptedException("已取消");
             final double fu = up;
             ui.post(() -> {
@@ -3287,7 +3309,7 @@ public class Engine extends ContextWrapper {
     }
 
     // 起始路数：正式测（最高 12 路）先开 4 路探速，短探速（最高 4/6 路）先开 2 路
-    int initialThreads(int maxThreads) { return maxThreads >= 8 ? 4 : 2; }
+    int initialThreads(int maxThreads) { return maxThreads <= 1 ? 1 : maxThreads >= 8 ? 4 : 2; } // v160 单线程只开 1 路
 
     // 加路窗口：预热后 2.5 秒内加完，之后不再加，避免尾段加路扰动结果；
     // 短探速总共 2 秒，窗口收到结束前 1 秒

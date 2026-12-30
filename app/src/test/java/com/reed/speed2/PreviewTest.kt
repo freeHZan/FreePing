@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.mutableFloatStateOf
@@ -30,6 +32,8 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
@@ -49,6 +53,7 @@ import java.io.FileOutputStream
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h914dp-xxhdpi")
 class PreviewTest {
+    private var previewAmoled = false // v158
     // 试版 applicationId 与类包名不同，用 debug ui-tooling 已在合并 manifest 声明的
     // PreviewActivity 作宿主（同实色试版 v3 修法），自有 PreviewActivity 解析不到
     @get:Rule val rule = createAndroidComposeRule<androidx.compose.ui.tooling.PreviewActivity>()
@@ -141,10 +146,14 @@ class PreviewTest {
         val light = System.getProperty("preview.light") == "true"
         val out = System.getProperty("preview.out") ?: "/tmp/preview-shot.png"
         val fontScale = System.getProperty("preview.fontScale")?.toFloatOrNull() ?: 1.0f
-        val speed = page.startsWith("speed") || page.startsWith("done") || page.startsWith("hist") || page == "idle"
+        previewAmoled = System.getProperty("preview.amoled") == "true" // v158 纯黑预览
+        LangEn = System.getProperty("preview.lang") == "en" // v158 英文预览
+        val speed = page.startsWith("selecting") || page.startsWith("speed") || page.startsWith("done") || page.startsWith("hist") || page == "idle" || page == "live-curve" || page == "upload-curve-v6"
         render(out, speed = speed, page = page, light = light, fontScale = fontScale)
     }
     @Test fun shotPhone() { shot() }
+    @Test @Config(qualifiers = "w411dp-h850dp-xxhdpi")
+    fun shotPhone850() { shot() }
     @Test @Config(qualifiers = "w800dp-h1280dp-xhdpi")
     fun shotTablet() { shot() }
     @Test @Config(qualifiers = "w411dp-h1700dp-xxhdpi")
@@ -157,10 +166,12 @@ class PreviewTest {
     @OptIn(ExperimentalFoundationApi::class)
     private fun render(outPath: String, speed: Boolean = false, page: String = "", light: Boolean = false, fontScale: Float = 1.0f) {
         rule.mainClock.autoAdvance = false
+        IpHiddenUi = page != "mask-show" // v147 预览遮蔽两态
         // 正式版覆盖安装场景：首次提示已点掉，表盘高度与 Reed 真机一致
         rule.activity.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
             .edit().putBoolean("ip_hint_seen", true).apply()
         var captured: Engine? = null
+        var dlg by mutableStateOf<Pair<String,String>?>(null)
         var tick by mutableStateOf(0) // v3完成态预览：引擎notifyUi驱动重组
         rule.setContent {
           // v103 字体缩放预览：preview-shot.sh 第5参/数值第4参，如 1.3 复刻平板大字体
@@ -168,7 +179,7 @@ class PreviewTest {
           CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale)) {
             @Suppress("UNUSED_EXPRESSION") tick
             val ctx = LocalContext.current
-            applyPalette(light)
+            applyPalette(light, previewAmoled)
             val engine = remember {
                 // 字号试版v3 完成态假数据在下方 when(page) 后统一覆盖
                 val listener = object : Engine.Listener {
@@ -197,8 +208,63 @@ class PreviewTest {
                         // 复刻 Reed 167200 完成态：54.1/57.6、延迟307抖动156、上次下载5.1超大涨幅
                         running = true; phaseText.text = "正在测下载"; gauge.speed = 20.0; gauge.testing = true; gauge.mb = 30.0
                         downText.text = "54.1"; upText.text = "57.6"; pingText.text = "307"; jitterText.text = "156"
-                        modeText.text = "代理测速 · 洛杉矶 Clouvider"
+                        modeText.text = "代理测速 · Cloudflare"
                         historyText.text = "12-22 20:22 代理测速 · 洛杉矶 Clouvider ↓5.1 ↑67.0 延迟300ms 抖动90ms\n12-22 21:03 代理测速 · 洛杉矶 Clouvider ↓54.1 ↑57.6 延迟307ms 抖动156ms"
+                    }
+                    if (page == "done-curve" || page == "done-curve-dialog" || page == "done-v149") {
+                        // v4复刻Reed 20:09真机：完成文案带「· 上传站」后缀、gauge残留上传末值96，
+                        // 验弧严格落最终下载182.8越过182.3三角且翠绿渐变；延迟202场景游戏2/5
+                        running = true; phaseText.text = "测下载中（洛杉矶 Sharktech，自适应 12 路，约 10 秒）…"; gauge.speed = 0.0; gauge.testing = true; gauge.mb = 0.0
+                        downText.text = "--"; upText.text = "--"; pingText.text = if (page == "done-v149") "203" else "192"; jitterText.text = if (page == "done-v149") "16" else "49" // v149复刻真机203/16
+                        modeText.text = "代理测速 · 洛杉矶 Clouvider"
+                        historyText.text = listOf(
+                            if (page == "done-v149") "12-27 04:30 代理测速 · Cloudflare ↓177.4 ↑76.8 延迟198ms 抖动15ms" else "12-26 21:15 代理测速 · 洛杉矶 Clouvider ↓183.3 ↑107.9 延迟192ms 抖动49ms",
+                            "12-26 20:09 代理测速 · 洛杉矶 Clouvider ↓180.6 ↑93.9 延迟198ms 抖动15ms",
+                            "12-26 18:24 代理测速 · 洛杉矶 Clouvider ↓195.8 ↑64.2 延迟90ms 抖动7ms",
+                            "12-26 18:15 代理测速 · 洛杉矶 Clouvider ↓188.3 ↑45.9 延迟93ms 抖动9ms",
+                            "12-26 18:06 代理测速 · 洛杉矶 Clouvider ↓176.4 ↑88.1 延迟97ms 抖动12ms",
+                            "12-26 17:58 代理测速 · 洛杉矶 Clouvider ↓191.2 ↑52.3 延迟91ms 抖动8ms",
+                            "12-26 17:49 代理测速 · 洛杉矶 Clouvider ↓184.7 ↑41.8 延迟94ms 抖动10ms",
+                            "12-26 17:40 代理测速 · 洛杉矶 Clouvider ↓198.6 ↑79.5 延迟89ms 抖动6ms",
+                            "12-26 17:31 代理测速 · 洛杉矶 Clouvider ↓180.9 ↑36.2 延迟96ms 抖动11ms",
+                            "12-26 17:22 代理测速 · 洛杉矶 Clouvider ↓186.4 ↑58.7 延迟92ms 抖动9ms"
+                        ).joinToString("\n")
+                    }
+                    if (page == "live-curve" || page == "upload-curve-v6") {
+                        // 曲线试版v2：无历史、测速中实时采样（下方 pump 喂 gauge.mb 增量走真实采样代码）
+                        running = true; phaseText.text = "测下载中（洛杉矶 Sharktech，自适应 12 路，约 10 秒）…"
+                        gauge.speed = 0.0; gauge.testing = true; gauge.mb = 0.0
+                        downText.text = "--"; upText.text = "--"; pingText.text = "92"; jitterText.text = "8"
+                        modeText.text = "代理测速 · 洛杉矶 Sharktech"
+                        // 仅一条上次记录供差值行；曲线来自实时采样（优先于历史），非历史曲线
+                        historyText.text = "12-26 18:32 代理测速 · 洛杉矶 Sharktech ↓182.1 ↑38.6 延迟95ms 抖动11ms"
+                        startBtn.text = "停止测速"
+                    }
+                    if (page == "upload-curve-v6") {
+                        // v6复刻Reed真机：测上传中68.8、下载完成80.6、延迟155琥珀；下方喂真实采样
+                        running = true; phaseText.text = "测下载中（洛杉矶 Sharktech，自适应 12 路，约 10 秒）…"
+                        gauge.speed = 85.0; gauge.testing = true; gauge.mb = 0.0
+                        downText.text = "--"; upText.text = "--"; pingText.text = "155"; jitterText.text = "18"
+                        modeText.text = "代理测速 · 洛杉矶 Sharktech"
+                        historyText.text = "12-26 20:40 代理测速 · 洛杉矶 Sharktech ↓92.0 ↑60.0 延迟140ms 抖动12ms"
+                        startBtn.text = "停止测速"
+                    }
+                    if (page == "done-giga") { // v157 千兆量程：下载1500扩2000、延迟40良好
+                        running = false; phaseText.text = "测速完成"; gauge.speed = 1500.0; gauge.testing = false
+                        downText.text = "1500.0"; upText.text = "820.0"; pingText.text = "40"; jitterText.text = "3"
+                        modeText.text = "代理测速 · Cloudflare"; startBtn.text = "重新测速"
+                    }
+                    if (page == "done-local") { // v161 本地胶囊英文残留复刻Reed真机623.6/75.6
+                        running = false; phaseText.text = "测速完成"; gauge.speed = 623.6; gauge.testing = false
+                        downText.text = "623.6"; upText.text = "75.6"; pingText.text = "68"; jitterText.text = "1"
+                        modeText.text = "本地测速 · 清华 TUNA"; startBtn.text = "重新测速"
+                        netLabel = "Wi-Fi · VPN 未开"
+                    }
+                    if (page == "selecting-local") { // v162 复刻Reed真机选站中胶囊尾字残留
+                        running = true; phaseText.text = "智能选站中（并行探速 5 个下载站，约 4 秒选最快）…"; gauge.speed = 0.0; gauge.testing = true; gauge.mb = 0.0
+                        downText.text = "--"; upText.text = "--"; pingText.text = "--"; jitterText.text = "--"
+                        modeText.text = "本地测速 · 智能选站中"; startBtn.text = "测速中… · 取消"
+                        netLabel = "Wi-Fi · VPN 未开"
                     }
                     if (page == "done-hint") {
                         // v104 复刻 Reed 2026-12-23 02:08 截图：完成态延迟205偏高+代理已开，提示卡须首屏完整露出
@@ -247,10 +313,14 @@ class PreviewTest {
                     ipLocBig.text = "🇺🇸 美国 · 加利福尼亚 · 洛杉矶"
                     ipTypeBadge.text = "机房"
                     ipOrgRow.text = "HostPapa"; ipAsnRow.text = "AS36352"
+                    ipV6Row.text = "2607:9d00:2000:319:0:0:7ca1:9d64" // v147 预览出口IPv6
+                    ipv6VerdictText.text = "IPv6 泄露（出口不属代理：2607:9d00:2000:319:0:0:7ca1:9d64）"
+                    leakIpv6Text.text = "本机 IPv6：2409:8a00:1234:5678::1（wlan0）\n公网 IPv6：2607:9d00:2000:319:0:0:7ca1:9d64（来源 ipify）\n地区：美国\n运营商：HostPapa\nIPv4 出口：198.84.126.24"
                     purityRing.score = 8
                     ipRiskRow.text = "33"; ipEstimateRow.text = "40\n算法：基础 0 分 · 机房 +30 · blackbox +10"
                     ipInfoText.text = "来源：proxycheck.io ✓ · ipapi.is ✓ · ipwho.is ✓ · blackbox ✓ · IPPure ✓ · DNSBL ✓"
                     // 顺序：代理/VPN/Tor/机房/blackbox/黑名单
+                    dnsblHits = 0; dnsblAnsweredCount = 4 // v159 黑名单0/4源、风控1/1源
                     listOf("✓ 无", "✓ 无", "✓ 无", "✗ 有", "✗ 有", "✓ 无")
                         .forEachIndexed { i, t -> riskStatus[i].text = t }
                     when (page) {
@@ -324,6 +394,8 @@ class PreviewTest {
                         }
                         else -> { dnsShield.state = 1; rtcShield.state = 1; ipv6Shield.state = 1
                             dnsVerdictText.text = "未见国内解析器"
+                            rtcVerdictText.text = "只有代理出口/假 IP，未暴露" // v159 WebRTC英文残留核
+                            leakWebrtcText.text = "ICE 候选 3 个：\nsrflx 198.84.126.24 udp\nhost 192.168.1.2 udp\nrelay 203.0.113.9 udp"
                             leakDnsText.text = "检测到解析器：23 台\n抽样一台解析器：172.253.1.30（美国 · Google LLC）\n系统 DNS：172.19.0.2" }
                     }
                 }
@@ -365,7 +437,7 @@ class PreviewTest {
                                     Spacer(Modifier.height(8.dp))
                                     HistoryList(engine.historyText.text)
                                 }
-                                speed -> SpeedPage(engine, breath) {}
+                                speed -> SpeedPage(engine, breath) { dlg = it }
                                 page.startsWith("leak") -> IpPage(engine, breath) {} // v114 整合页
                                 page == "score" -> Column {
                                     GroupTitle("风险分 · 越低越好")
@@ -378,6 +450,13 @@ class PreviewTest {
                                 else -> IpPage(engine, breath) {}
                             }
                         }
+                        dlg?.let { d -> Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha=0.45f)),
+                            contentAlignment = Alignment.Center) {
+                            Column(Modifier.padding(36.dp).background(if (light) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color(0xFF1C2422), androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).padding(22.dp)) {
+                                Text(d.first, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = if (light) androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White)
+                                Spacer(Modifier.height(10.dp)); Text(d.second, fontSize = 14.sp, color = if (light) androidx.compose.ui.graphics.Color.DarkGray else androidx.compose.ui.graphics.Color.LightGray)
+                                Spacer(Modifier.height(16.dp)); Text("知道了", fontSize = 14.sp, color = androidx.compose.ui.graphics.Color(0xFF22C55E), modifier = Modifier.align(Alignment.End))
+                            } } }
                         // v92 预览用真实 BottomBar+BottomNav 核对底栏选中深绿/IP图标/去外边框
                         val pageIdx = if (speed) 0 else 1 // v114 两 Tab
                         Spacer(Modifier.height(12.dp))
@@ -393,16 +472,16 @@ class PreviewTest {
           }
         }
         when (page) {
-            "leak-expanded" -> rule.onNodeWithText("DNS 泄漏").performClick()
+            "leak-expanded" -> rule.onAllNodesWithText("DNS", substring = true)[0].performClick() // v162 标题已去泄漏二字/英文同口径
             "leak-v99", "leak-v99-nobase" -> {
-                rule.onNodeWithText("DNS 泄漏").performClick()
+                rule.onAllNodesWithText("DNS", substring = true)[0].performClick()
                 rule.mainClock.advanceTimeBy(500)
-                rule.onNodeWithText("WebRTC 泄漏").performClick()
+                rule.onAllNodesWithText("WebRTC", substring = true)[0].performClick()
             }
             "leak-dns-v4", "leak-dns-warn-v4", "leak-dns-v5", "leak-dns-warn-v5", "leak-dns-v6" -> {
-                rule.onNodeWithText("DNS 泄漏").performClick()
+                rule.onAllNodesWithText("DNS", substring = true)[0].performClick()
                 rule.mainClock.advanceTimeBy(500)
-                rule.onNodeWithText(when { page.endsWith("v6") -> "解析器列表（8 台）"; page.endsWith("v5") -> "解析器列表（18 台）"; else -> "解析器列表（26 台）" }).performClick()
+                rule.onAllNodesWithText(if (LangEn) "Resolver list" else "解析器列表", substring = true)[0].performClick()
             }
             "hist-v5" -> {
                 // 点折线图最左数据点出游标浮窗（20:23 洛杉矶）
@@ -411,7 +490,9 @@ class PreviewTest {
                 org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
                 rule.onRoot().performTouchInput { click(androidx.compose.ui.geometry.Offset(180f, 800f)) }
             }
-            "ip-expanded" -> rule.onNodeWithText("IP 详情").performClick()
+            "ip-expanded" -> rule.onNodeWithText(if (LangEn) "IP details" else "IP 详情").performClick()
+            "leak-rtc" -> { rule.onAllNodesWithText("WebRTC", substring = true)[0].performClick(); rule.mainClock.advanceTimeBy(500) } // v159 英文WebRTC详情核
+            "mask-on", "mask-show" -> { rule.onAllNodesWithText("IPv6", substring = true)[0].performClick(); rule.mainClock.advanceTimeBy(500); rule.onNodeWithText("IP 详情").performClick() }
         }
         if (page == "speed-curve") {
             // v112 测试中曲线场景：喂速度点成形，保持 testing 验「本次曲线」不穿字
@@ -423,13 +504,101 @@ class PreviewTest {
             captured?.gauge?.setSpeed(72.0); pump()
             captured?.gauge?.setSpeed(89.4); pump()
         }
+        if (page == "live-curve") {
+            // 喂累计 MB 增量模拟正式下载→上传，采样器每150ms求区间速率；真实 sleep 对齐 nanoTime dt
+            rule.mainClock.advanceTimeBy(600)
+            fun feed(rates: List<Double>) {
+                var lastFeedT = System.nanoTime()
+                for (r in rates) {
+                    Thread.sleep(150)
+                    // 按实际流逝时间喂累计MB，区间速率=设定速率，不被 sleep/调度抖动造出假 dip
+                    val nowT = System.nanoTime()
+                    captured?.gauge?.let { it.mb += r * ((nowT - lastFeedT) / 1e9) / 8.0 }
+                    lastFeedT = nowT
+                    rule.mainClock.advanceTimeBy(150)
+                    org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                }
+            }
+            // 下载：爬升后平稳高位自然波动（贴参考图下行）
+            feed(listOf(28.0, 74.0, 128.0, 166.0, 186.0, 194.0, 188.0, 197.0, 191.0, 183.0,
+                        190.0, 198.0, 193.0, 185.0, 189.0, 196.0, 192.0, 187.0, 195.0, 190.0,
+                        184.0, 191.0, 197.0, 189.0, 186.0, 194.0, 192.0, 188.0, 196.0, 191.0,
+                        185.0, 190.0, 198.0, 193.0, 187.0, 192.0, 189.0, 195.0, 190.0, 189.5))
+            captured?.apply { downText.setText("189.5"); gauge.setSpeed(0.0)
+                phaseText.setText("测上传中（洛杉矶 Sharktech站，自适应 8 路，约 8 秒）…"); gauge.mb = 0.0 }
+            rule.mainClock.advanceTimeBy(300)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            // 上传：起伏明显（贴参考图上行），截图停在上传进行中，下载曲线保留本次
+            feed(listOf(9.0, 26.0, 48.0, 66.0, 58.0, 41.0, 36.0, 44.0, 62.0, 79.0,
+                        84.0, 71.0, 52.0, 43.0, 47.0, 58.0, 66.0, 61.0, 54.0, 63.0,
+                        74.0, 88.0, 82.0, 69.0, 57.0, 64.0, 72.4))
+            // 切完成态停采样器（与真机一致：测完保留本次曲线），防截图前推进时钟喂出衰减假尾巴
+            captured?.apply { upText.setText("72.4"); gauge.setSpeed(72.4); running = false
+                gauge.setTesting(false); phaseText.setText("测速完成 · 延迟良好"); startBtn.setText("重新测速") }
+            rule.mainClock.advanceTimeBy(300)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        if (page == "upload-curve-v6") {
+            rule.mainClock.advanceTimeBy(600)
+            fun feed6(rates: List<Double>) {
+                var lastFeedT = System.nanoTime()
+                for (r in rates) {
+                    Thread.sleep(150)
+                    val nowT = System.nanoTime()
+                    captured?.gauge?.let { it.mb += r * ((nowT - lastFeedT) / 1e9) / 8.0 }
+                    lastFeedT = nowT
+                    rule.mainClock.advanceTimeBy(150)
+                    org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                }
+            }
+            // 下载爬升平稳后收尾衰减近0（真机根因样本），最终80.6
+            feed6(listOf(20.0, 45.0, 70.0, 88.0, 96.0, 92.0, 98.0, 90.0, 95.0, 88.0, 50.0, 18.0, 4.0, 0.0))
+            captured?.apply { downText.setText("80.6"); gauge.setSpeed(68.8)
+                phaseText.setText("测上传中（洛杉矶 Sharktech站，自适应 8 路，约 8 秒）…"); gauge.mb = 0.0 }
+            rule.mainClock.advanceTimeBy(300)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            // 上传区间速率山包回落（末端低位），展示值68.8；累计约20MB
+            feed6(listOf(24.0, 44.0, 66.0, 84.0, 92.0, 74.0, 56.0, 42.0, 38.0, 48.0,
+                         62.0, 70.0, 58.0, 44.0, 40.0, 50.0, 60.0, 54.0, 48.0, 46.0))
+            captured?.gauge?.setSpeed(68.8)
+            rule.mainClock.advanceTimeBy(300)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
         if (page.startsWith("done")) {
             // 喂几个速度点让表盘折线成形，再切完成态出中心结论+本次曲线
             rule.mainClock.advanceTimeBy(600)
             fun pump() { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); rule.mainClock.advanceTimeBy(400) }
+            if (page == "done-curve" || page == "done-curve-dialog" || page == "done-v149") {
+                // v7完成态曲线只显本次采样：预览先真实喂下载/上传采样再切完成（与真机一致）
+                fun feed7(rates: List<Double>) {
+                    var lastT = System.nanoTime()
+                    for (r in rates) {
+                        Thread.sleep(150)
+                        val nowT = System.nanoTime()
+                        captured?.gauge?.let { it.mb += r * ((nowT - lastT) / 1e9) / 8.0 }
+                        lastT = nowT
+                        rule.mainClock.advanceTimeBy(150)
+                        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                    }
+                }
+                feed7(if (page == "done-v149") listOf(60.0, 120.0, 165.0, 180.0, 186.0, 182.0, 188.0, 184.0, 181.0, 185.0, 182.9) else listOf(40.0, 95.0, 150.0, 178.0, 190.0, 186.0, 194.0, 188.0, 183.0, 191.0, 187.0, 183.3))
+                captured?.apply { downText.setText(if (page == "done-v149") "182.9" else "183.3"); gauge.setSpeed(0.0); gauge.mb = 0.0
+                    phaseText.setText("测上传中（洛杉矶 Sharktech站，自适应 8 路，约 8 秒）…") }
+                rule.mainClock.advanceTimeBy(300); org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                feed7(if (page == "done-v149") listOf(25.0, 58.0, 76.0, 84.0, 79.0, 74.0, 78.0, 80.2) else listOf(20.0, 55.0, 88.0, 104.0, 112.0, 108.0, 115.0, 106.0, 110.0, 107.9))
+                captured?.apply { running = false; upText.setText(if (page == "done-v149") "80.2" else "107.9"); gauge.setSpeed(96.0); gauge.setTesting(false)
+                    phaseText.setText("测速完成 · 延迟偏高 · 上传Sharktech站") }; pump()
+                if (page == "done-curve-dialog") {
+                    rule.mainClock.advanceTimeBy(600)
+                    rule.onNodeWithContentDescription("游戏 偏高").performClick()
+                    rule.mainClock.advanceTimeBy(600)
+                    org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                }
+            } else {
             captured?.gauge?.setSpeed(35.0); pump()
             captured?.gauge?.setSpeed(48.0); pump()
             captured?.gauge?.setSpeed(54.1); pump()
+            }
             captured?.apply { running = false; gauge.setTesting(false); phaseText.setText("测速完成") }; pump()
         }
         // 等 FadeIn 与圆环弹簧动画走完（主时钟推进）
