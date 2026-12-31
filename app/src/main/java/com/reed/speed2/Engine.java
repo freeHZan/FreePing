@@ -183,6 +183,7 @@ public class Engine extends ContextWrapper {
     String netLabel = "检测中…", ipLabel = "获取中…", ipSource = "";
     boolean ipHidden = false;
     public volatile boolean singleThread = false; // v160 单线程模式：下载/上传各 1 路（设置开关，默认关=动态多路）
+    volatile int lastDownLanes = 0, lastUpLanes = 0; // v166 本次正式测实际峰值路数，进结果详情/历史，胶囊不带数字
     BindText ipEyeBtn;
     boolean speedDone = false, leakDone = false;
     BindText ipInfoText;
@@ -2971,7 +2972,7 @@ public class Engine extends ContextWrapper {
     int threadsFor(int maxThreads) { return singleThread ? 1 : maxThreads; }
     String cacheSuffix() { return singleThread ? "_single" : ""; }
     String modeLabel(String base, Node node) {
-        return base + " · " + stationLabel(node) + (singleThread ? " · 单线程" : "");
+        return base + " · " + stationLabel(node) + (singleThread ? " · 单线程" : " · 多线程"); // v166 胶囊只标模式不带数字
     }
 
     // 并行探下载：所有候选站同时短测 2.5 秒（预热 0.7 秒不计，每站最高 4 路），按速度排序。
@@ -3132,6 +3133,7 @@ public class Engine extends ContextWrapper {
     }
 
     void runTest(List<Ranked> ranked, boolean vpn, String base) {
+        lastDownLanes = 0; lastUpLanes = 0; // v166 新一轮清旧路数，切站重测以成功轮为准
         Err errors = new Err();
         double ping = -1, jitter = -1, down = -1, up = -1;
         Node node = ranked.get(0).node;
@@ -3397,7 +3399,7 @@ public class Engine extends ContextWrapper {
         int active = initialThreads(maxThreads);
         for (int i = 0; i < active; i++) { Thread t = new Thread(worker); t.setDaemon(true); ts.add(t); t.start(); }
         if (phaseFmt != null) gauge.mb = 0; // 正式下载/切站重测从 0 计，不串探速或上一站的 MB
-        if (phaseFmt != null) setPhase(String.format(Locale.US, phaseFmt, active));
+        if (phaseFmt != null) { lastDownLanes = active; setPhase(String.format(Locale.US, phaseFmt, active)); }
         long warmupBytes = -1;
         long warmupAt = start + warmupMs;
         long lastEvalAt = start, lastEvalBytes = 0;
@@ -3438,8 +3440,10 @@ public class Engine extends ContextWrapper {
                 for (int i = 0; i < add; i++) {
                     Thread t = new Thread(worker); ts.add(t); t.start(); active++;
                 }
-                if (add > 0 && phaseFmt != null)
+                if (add > 0 && phaseFmt != null) {
+                    lastDownLanes = active; // v166 下载只加路，当前即峰值
                     setPhase(String.format(Locale.US, phaseFmt, active));
+                }
             }
             if (phaseFmt != null) gauge.mb = total.get() / 1e6;
             if (phaseFmt != null && elapsedMs > 500) {
@@ -3651,8 +3655,10 @@ public class Engine extends ContextWrapper {
             t.setDaemon(true); ts.add(t); t.start();
         }
         if (showGauge) gauge.mb = 0; // 正式上传/切站重测从 0 计，不串下载阶段的 MB
-        if (phaseFmt != null)
+        if (phaseFmt != null) {
+            lastUpLanes = allowedThreads.get();
             setPhase(String.format(Locale.US, phaseFmt, allowedThreads.get()));
+        }
         int lastShownAllowed = allowedThreads.get();
         long warmupBytes = -1;
         long lastEvalAt = start, lastEvalBytes = 0;
@@ -3712,6 +3718,7 @@ public class Engine extends ContextWrapper {
             }
             if (phaseFmt != null && allowedThreads.get() != lastShownAllowed) {
                 lastShownAllowed = allowedThreads.get();
+                lastUpLanes = Math.max(lastUpLanes, lastShownAllowed); // v166 上传峰值路数（限流降路后仍报实际用过的峰值）
                 setPhase(String.format(Locale.US, phaseFmt, lastShownAllowed));
             }
             // 短探速 1.5 秒仍 0 字节判不通，提前断开不干等满时长

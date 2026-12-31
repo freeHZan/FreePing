@@ -462,7 +462,7 @@ fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTopGlow(centerY: Float,
                 if (showSettings) {
                     AlertDialog(onDismissRequest = { showSettings = false },
                         containerColor = PopupBg, titleContentColor = OnS, textContentColor = Muted, tonalElevation = 0.dp, // v141 弹窗不透明零色调高度
-                        title = { Text("FreePing v165", fontSize = 18.sp, fontWeight = FontWeight.Bold) },
+                        title = { Text("FreePing v173", fontSize = 18.sp, fontWeight = FontWeight.Bold) },
                         text = {
                             Column(Modifier.verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -971,7 +971,7 @@ fun sceneScores(down: Float, up: Float, ping: Float, jitter: Float): List<SceneS
                     sc.score == 3 -> if (LightMode) Color(0xFFB45309) else Amber
                     else -> if (LightMode) Color(0xFFDC2626) else RedC }
                 val iconCol = Muted.copy(alpha = when { sc != null -> 0.92f; running -> 0.70f; else -> 0.32f }) // 图标恒灰，未测全暗、测速中半亮、测完灰色常亮
-                val bubble = if (sc != null) "${sc.name} ${sc.score}/5 · ${sc.reason}"
+                val bubble = if (sc != null) "${sc.name} ${sc.score}/5 · ${sc.word} · ${sc.reason}" // v167 气泡拼档位词（4K/流畅/清晰等）
                     else if (running) if (LangEn) "$name · testing, score after finish" else "$name · 测速中，完成后显示评分"
                     else if (LangEn) "$name · not tested yet, score after test" else "$name · 尚未测速，测完显示评分"
                 Box(Modifier.clip(RoundedCornerShape(10.dp))
@@ -1011,8 +1011,9 @@ fun sceneScores(down: Float, up: Float, ping: Float, jitter: Float): List<SceneS
                 .background(if (LightMode) Color.White else CardC)
                 .border(0.5.dp, BorderC, RoundedCornerShape(10.dp))
                 .clickable { selected = null }
+                .widthIn(max = 352.dp) // v167 英文长气泡限宽换行不溢出窄屏
                 .padding(horizontal = 12.dp, vertical = 8.dp)) {
-                Text(text, fontSize = 13.sp, color = OnS, maxLines = 1, softWrap = false,
+                Text(text, fontSize = 13.sp, color = OnS, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     style = TextStyle(fontFeatureSettings = "tnum"))
             }
         }
@@ -1101,8 +1102,10 @@ fun sceneScores(down: Float, up: Float, ping: Float, jitter: Float): List<SceneS
     // v3 历史提升到 SpeedPage 层：四卡差值同口径（同模式同节点）；天蓝v6幽灵三角已删
     val histAll = parseHistory(e.historyText.text) // 新→旧
     val curModeAll = e.modeText.text.substringBefore(" · 下载切").trim()
+    // v166 同节点同模式才比：旧记录无模式后缀=多线程（v165 前只有单线程才标），单/多不混比
+    fun modeKey(s: String) = if (s.endsWith(" · 单线程") || s.endsWith(" · 多线程")) s else "$s · 多线程"
     val sameHistAll = if (curModeAll.isEmpty() || curModeAll.contains("选节点")) emptyList()
-        else histAll.filter { it.node == curModeAll }
+        else histAll.filter { modeKey(it.node) == modeKey(curModeAll) }
     // v5数值同源：圆心/卡片/弧共用同一动画展示值同一节拍（旧版圆心走表盘300ms动画、
     // 卡片显引擎原文，测下载137.1 vs 131.0、完成182.5 vs 183.3）；完成态吸附最终值严格相等
     val completedPhase = !e.running && phase.contains("完成")
@@ -1175,7 +1178,7 @@ fun sceneScores(down: Float, up: Float, ping: Float, jitter: Float): List<SceneS
             verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.clip(RoundedCornerShape(50)).background(solidColor(CardC)).border(0.5.dp, BorderC, RoundedCornerShape(50))
                 .padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) { LineIcon("globe", Accent) }
+                Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) { LineIcon("pin", Accent) } // v171 胶囊地球换定位针，不与场景网页地球撞形
                 Spacer(Modifier.width(7.dp))
                 Text(L(nodeLabel), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = OnS,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1314,7 +1317,7 @@ fun sceneScores(down: Float, up: Float, ping: Float, jitter: Float): List<SceneS
         CardBox(breath, breathMax = 0.30f, breathMin = 0.14f, feather = true, padDp = 0) { // v125 内边距移进卡头/内容，水波贴卡边裁圆角
           Column(Modifier.animateContentSize()) {
             Row(Modifier.fillMaxWidth().expandHeaderClick(svcOpen) { svcOpen = !svcOpen }
-                .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = if (svcOpen) 0.dp else 12.dp),
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = if (svcOpen) 0.dp else 8.dp), // v171 网站卡降高：卡头上下内边距12→8
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(S.siteReach, fontSize = 15.sp, fontWeight = FontWeight.Normal, color = OnS) // v60 改名（原服务检测）
@@ -1347,12 +1350,12 @@ fun sceneScores(down: Float, up: Float, ping: Float, jitter: Float): List<SceneS
                         Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)))
                     Spacer(Modifier.width(6.dp))
                 }
-                IconBtn("↻") { e.checkGoogle() }
+                IconBtn("↻", sizeDp = 40) { e.checkGoogle() } // v171 刷新钮48→40，卡头不再被按钮撑高
                 Text(if (svcOpen) "▾" else "›", fontSize = 16.sp, color = Muted)
             }
             if (svcOpen) {
-            Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)) {
-            Spacer(Modifier.height(8.dp))
+            Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) { // v171 底部12→10
+            Spacer(Modifier.height(6.dp)) // v171 8→6
             // v27 封堵项排最前（同级保持原顺序），放行保持绿色；最后一行不足居左，空位不画卡
             val svcOrder = Engine.SERVICES.indices.sortedBy {
                 if (e.svcStatus[it].color == Engine.RED) 0 else 1
@@ -1494,7 +1497,8 @@ fun sceneScores(down: Float, up: Float, ping: Float, jitter: Float): List<SceneS
     // 天蓝v5 活跃卡边框随数据配色：下载天蓝/上传紫（color），延迟/抖动传状态色；数据变档时平滑过渡不硬闪
     val activeBorder by animateColorAsState((activeBorderColor ?: color).copy(alpha = 0.30f), tween(350), label = "mborder")
     Box(mod.alpha(dim).heightIn(min = minH.dp) // 沉浸试版：Box叠层，波形作整卡背景、文字浮上
-        .clip(shape) // 天蓝v4先按卡片shape裁剪再画背景/曲线，消除圆角外直角（无elevation/shadow）
+        .clip(shape)
+        // 天蓝v4先按卡片shape裁剪再画背景/曲线，消除圆角外直角（无elevation/shadow）
         // 曲线贴底时底边跟随卡片圆角裁切
         // v141 单层描边：激活色直接作 solidCard 描边，不再叠第二层边框；去呼吸染色叠层
         .solidCard(shape, if (LightMode) cardBg.copy(alpha = 0.40f) else cardBg,
@@ -1575,7 +1579,9 @@ fun sceneScores(down: Float, up: Float, ping: Float, jitter: Float): List<SceneS
                     if (show) {
                         withStyle(SpanStyle(color = deltaGrey)) { append(S.lastPrefix + String.format(java.util.Locale.US, "%.1f", delta)) }
                         withStyle(SpanStyle(color = pctCol)) { append(pct) }
-                    } else withStyle(SpanStyle(color = deltaGrey)) { append(deltaStatus ?: S.pendingMeasure) }
+                    } else withStyle(SpanStyle(color = deltaGrey)) {
+                        append(deltaStatus ?: S.pendingMeasure)
+                    }
                 }, fontSize = 11.sp, fontWeight = FontWeight.Normal, maxLines = 1,
                     style = TextStyle(fontFeatureSettings = "tnum"), modifier = Modifier.weight(1f))
             }
@@ -1583,7 +1589,7 @@ fun sceneScores(down: Float, up: Float, ping: Float, jitter: Float): List<SceneS
         if (statusText != null)
             Text(statusText, fontSize = 11.sp, color = if (statusText == S.pendingMeasure) Color(0xFF64748B) else Muted,
                 modifier = Modifier.padding(top = 2.dp), maxLines = 1)
-        if (reserveDelta) Spacer(Modifier.height(40.dp)) // 沉浸试版：固定留白至minH，weight会撑爆首屏
+        if (reserveDelta) Spacer(Modifier.height(40.dp))
       } // 文字区
     }
 }
@@ -1719,24 +1725,25 @@ fun sceneScores(down: Float, up: Float, ping: Float, jitter: Float): List<SceneS
         .background(if (blocked) RedC.copy(alpha = 0.08f) else Color.Transparent) // 天蓝v3不可访问格子8%底
         // 沉浸试版v6 格子去底块裸图标
         .clickable { dialog(name + S.checkDetails to L((e.svcDetail[idx] ?: "未检测").let { if (it == "等待检测…") "未检测" else it })) } // v127 空态详情
-        .padding(vertical = 8.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        .padding(vertical = 5.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) { // v171 格子上下8→5
         // 圆角底托 + 微内边距，白底图标不直接贴深色卡、降刺眼
         if (resId != 0) Image(painterResource(resId), name,
-            Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).alpha(0.94f)) // 沉浸试版v6 裸图标
+            Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).alpha(0.94f)) // v171 图标32→28降格高（沉浸试版v6 裸图标）
         val st = e.svcStatus[idx]
         val unknown = st.text.contains("未知")
         // 天蓝v3网站测通：可访问✓绿+文字灰常规，不可访问文字✗红，未知灰，品牌图标不改
-        Text(name, fontSize = 11.sp, color = if (blocked) RedC else Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 4.dp))
+        Text(name, fontSize = 11.sp, lineHeight = 13.sp, color = if (blocked) RedC else Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 3.dp)) // v171 名距4→3、行高收紧
         val stText = st.text.removePrefix("? ").removePrefix("？ ").ifEmpty { "未检测" }
         val stAnnotated = buildAnnotatedString {
             if (stText.startsWith("✓")) {
                 withStyle(SpanStyle(color = Green)) { append("✓") }
                 withStyle(SpanStyle(color = Muted)) { append(L(stText.drop(1).trim()).let { if (it.isEmpty()) it else " $it" }) }
             } else withStyle(SpanStyle(color = when {
-                blocked -> RedC; unknown -> Muted; else -> Muted })) { append(L(stText)) }
+                blocked -> RedC; unknown -> Muted; else -> Muted })) {
+                append(if (LangEn && blocked) "✗ down" else L(stText)) } // v171 英文Unreachable格内裁边改短down，与汇总行同词
         }
-        Text(stAnnotated, fontSize = 11.sp,
+        Text(stAnnotated, fontSize = 11.sp, lineHeight = 13.sp,
             fontWeight = if (blocked) FontWeight.Bold else FontWeight.Normal,
             color = Muted, maxLines = 1, softWrap = false)
     }
@@ -2013,7 +2020,7 @@ fun parseHistory(text: String): List<HistEntry> =
     // 同一宽度下所有行同系数，小数点对齐保留
     BoxWithConstraints(Modifier.fillMaxWidth()) {
     val fs = androidx.compose.ui.platform.LocalDensity.current.fontScale
-    val needDp = 308f * fs + 52f // 数值/Mbps/延迟抖动列估宽 + 固定间距 + 中间留白兜底
+    val needDp = (if (LangEn) 302f else 308f) * fs + 52f // v171 英文Ping/Jitter标签估宽；数值/Mbps/延迟抖动列+固定间距+中间留白兜底
     val k = if (needDp > maxWidth.value) (maxWidth.value / needDp).coerceAtLeast(0.7f) else 1f
     val valSp = 15f * k; val mbpsSp = 10f * k; val pingSp = 13f * k; val pingLabSp = 12f * k
     val valCol = (50f * fs * k).dp; val pingCol = (78f * fs * k).dp
@@ -2057,16 +2064,17 @@ fun parseHistory(text: String): List<HistEntry> =
                     Spacer(Modifier.width(5.dp))
                     Text("Mbps", fontSize = mbpsSp.sp, color = Muted, maxLines = 1, softWrap = false,
                         modifier = Modifier.padding(top = 3.dp))
+                    Spacer(Modifier.width(8.dp)) // v171 保底间距，Mbps与延迟标签不再粘连
                     Spacer(Modifier.weight(1f))
                     Text(buildAnnotatedString {
                         withStyle(SpanStyle(color = Muted, fontSize = pingLabSp.sp, fontWeight = FontWeight.Normal)) {
-                            append(tr("延迟 ", "Latency "))
+                            append(tr("延迟 ", "Ping ")) // v171 英文Latency改短Ping，Jitter保留全称
                         }
                         withStyle(SpanStyle(color = gradeColor(en.ping?.let { latencyGrade(it.toFloat()) }))) {
                             append((en.ping?.toString() ?: "--") + " ms")
                         }
                     }, fontSize = pingSp.sp, fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false,
+                        style = TextStyle(fontFeatureSettings = "tnum"), maxLines = 1, softWrap = false,
                         modifier = Modifier.widthIn(min = pingCol))
                     Spacer(Modifier.width(6.dp))
                     Text(buildAnnotatedString {
@@ -2077,7 +2085,7 @@ fun parseHistory(text: String): List<HistEntry> =
                             append((en.jitter?.toString() ?: "--") + " ms")
                         }
                     }, fontSize = pingSp.sp, fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace, maxLines = 1, softWrap = false, textAlign = TextAlign.End,
+                        style = TextStyle(fontFeatureSettings = "tnum"), maxLines = 1, softWrap = false, textAlign = TextAlign.End,
                         modifier = Modifier.widthIn(min = pingCol))
                 }
             }
@@ -2303,7 +2311,9 @@ fun parseHistory(text: String): List<HistEntry> =
         when (kind) {
             "detour" -> listOf("M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15")
             "lock" -> listOf("M7 11V7a5 5 0 0 1 10 0v4")
+            "key" -> listOf("M10.4 10.4 20 20", "M16.2 16.2l-2.6 2.6", "M19 19l-2.2 2.2") // v172 Lucide key：左上圆环+斜杆+两齿（候选图朝向），圆环下方画
             "eye" -> listOf("M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0")
+            "onion" -> listOf("M12 6.6C11.8 4.5 10.4 3 8.2 2.4", "M12 6.6C12.2 4.5 13.6 3 15.8 2.4", "M12 6.6C16.2 8.2 21 11.2 21 15.1C21 18.9 17 21.6 12 21.6C7 21.6 3 18.9 3 15.1C3 11.2 7.8 8.2 12 6.6Z", "M12 9.4C9.6 11.1 7.7 13 7.7 15.4C7.7 18 9.3 20 12 20.7", "M12 9.4C14.4 11.1 16.3 13 16.3 15.4C16.3 18 14.7 20 12 20.7") // v170 洋葱加宽撑满框（本体x3–21与锁同宽，v169 x5–19显小）；芽+外层+内层双弧
             "flag" -> listOf("M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z", "M4 22v-7")
             "banlist" -> listOf("m4.9 4.9 14.2 14.2")
             else -> emptyList() // server 纯矩形下方画
@@ -2315,6 +2325,7 @@ fun parseHistory(text: String): List<HistEntry> =
         withTransform({ scale(u, u, Offset.Zero) }) {
             when (kind) {
                 "detour" -> { drawCircle(col, 3f, Offset(6f, 19f), style = st); drawCircle(col, 3f, Offset(18f, 5f), style = st) }
+                "key" -> drawCircle(col, 4.8f, Offset(7.2f, 7.2f), style = st) // v172 钥匙圆环
                 "lock" -> drawRoundRect(col, Offset(3f, 11f), Size(18f, 11f), androidx.compose.ui.geometry.CornerRadius(2f), style = st)
                 "eye" -> drawCircle(col, 3f, Offset(12f, 12f), style = st)
                 "server" -> { drawRoundRect(col, Offset(2f, 2f), Size(20f, 8f), androidx.compose.ui.geometry.CornerRadius(2f), style = st)
@@ -2387,7 +2398,7 @@ fun parseHistory(text: String): List<HistEntry> =
                     val subParts = listOfNotNull(maskExitIp(e.publicIp), // v147 首卡出口打码
                         e.ipOrgRow.text.ifEmpty { null }, e.ipAsnRow.text.ifEmpty { null })
                     Text(if (subParts.isNotEmpty()) subParts.joinToString(" · ") { L(it) } // v162 运营商/ASN动态值走L()
-                         else S.riskScoreLower,
+                         else S.tapCheckExitRisk, // v168 空态占位不再重复风险分说法，行高保留防跳动
                         fontSize = 12.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = TextStyle(fontFeatureSettings = "tnum"))
                 }
@@ -2434,9 +2445,11 @@ fun parseHistory(text: String): List<HistEntry> =
             // v157 人话总结+分档解释：出口位置/类型/标记项一句话，不只给分数
             val markedNames = listOf(S.proxy, S.exitIpType, "Tor", S.datacenterIp, S.riskControl, S.blacklist)
                 .filterIndexed { i, _ -> riskHas.getOrElse(i) { false } }
+            // v172 总结地名只留城市（顶行已有完整地名），消窄列折行孤字；无城市/格式异常兜底用全称
+            val cityPart = locPart.substringAfterLast(" · ").trim().ifEmpty { locPart }
             val humanSummary = if (composite == null) "" else buildString {
                 append(if (detected && locPart.isNotEmpty())
-                    if (LangEn) "Exit in ${L(locPart)}" else "出口在$locPart" else S.exitLocUnknown)
+                    if (LangEn) "Exit in ${L(cityPart)}" else "出口在$cityPart" else S.exitLocUnknown)
                 if (markedNames.isEmpty()) append(S.noRiskFlagsSuffix)
                 else if (!LangEn) append("，被${markedNames.joinToString("、")}标记")
                 else {
@@ -2479,7 +2492,7 @@ fun parseHistory(text: String): List<HistEntry> =
         } }
         FadeIn(1) { CardBox(padDp = 0) { Column { // 沉浸试版v5 C：六小卡合并一张清单卡六行
             // 沉浸试版v6 六项按标题短到长排（Tor/VPN/代理/黑名单/机房IP/风控标记），状态按原下标映射不串
-            val riskItems = listOf(S.proxy to "detour", S.exitIpType to "lock", "Tor" to "eye", // v157 VPN行改名，与顶部本机VPN状态区分
+            val riskItems = listOf(S.proxy to "detour", S.exitIpType to "key", "Tor" to "onion", // v169 Tor眼睛换洋葱 // v157 VPN行改名，与顶部本机VPN状态区分
                 S.datacenterIp to "server", S.riskFlags to "flag", S.blacklist to "banlist")
                 .mapIndexed { i, (name, icon) -> Triple(name, icon, e.riskStatus[i].text) }
                 .filter { it.first != S.datacenterIp } // 沉浸试版v6 机房行取消，首卡胶囊已显类型不重复
@@ -2517,18 +2530,18 @@ fun parseHistory(text: String): List<HistEntry> =
         FadeIn(2) { CardBox(padDp = 0) {
           Column {
             LeakSection(e, breath)
-            Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(1.dp)
+            Box(Modifier.fillMaxWidth().padding(start = 46.dp, end = 14.dp).height(1.dp) // v168 分割线统一从文字左边起
                 .background(if (LightMode) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.06f)))
           Column(Modifier.animateContentSize()) {
             Row(Modifier.fillMaxWidth().expandHeaderClick(detailOpen) {
                     detailOpen = !detailOpen
                     // v86 展开后等高度稳定再滚到底，来源行完整露出不被下方按钮压边
                     if (detailOpen) scrollIpToBottom()
-                }.padding(horizontal = 14.dp, vertical = 9.5.dp), // 沉浸试版v6 行高舒适
+                }.padding(horizontal = 14.dp, vertical = 10.5.dp), // v168 与风险清单行高统一约43dp
                 verticalAlignment = Alignment.CenterVertically) {
                 LeakIcon("info", Muted) // 沉浸试版v6 Lucide裸图标去方块
                 Spacer(Modifier.width(10.dp))
-                Text(S.ipDetails, fontSize = 15.sp, fontWeight = FontWeight.Normal, color = OnS, maxLines = 1)
+                Text(S.ipDetails, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = OnS, maxLines = 1)
                 // v129 空态不显示「未检测」；检测后运营商·ASN 保留，检测中显示查询中
                 val org = e.ipOrgRow.text
                 val asn = e.ipAsnRow.text
@@ -2540,7 +2553,7 @@ fun parseHistory(text: String): List<HistEntry> =
                 }
                 if (orgLine.isNotEmpty()) {
                     Spacer(Modifier.width(10.dp))
-                    Text(L(orgLine), fontSize = 12.sp, color = if (orgLine == "—") Color(0xFF64748B) else Muted, maxLines = 1,
+                    Text(L(orgLine), fontSize = if (orgLine == "—") 14.sp else 12.sp, color = Muted, maxLines = 1, // v168 横杠字号颜色与上三行对齐
                         overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
                 } else Spacer(Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
@@ -2562,7 +2575,7 @@ fun parseHistory(text: String): List<HistEntry> =
             Spacer(Modifier.height(14.dp))
             // v85 三家口径一致：标题只写一次越低越好，三行同结构同评语阈值（v90 图标区分）
             GroupTitle(S.riskScoreLower) // v157 统一风险分说法
-            ScoreBarRow("IPPure", e.purityRing.score, "my.ippure.com", icon = "globe")
+            ScoreBarRow("IPPure", e.purityRing.score, "my.ippure.com", icon = "gauge") // v169 地球与出口IPv4撞形，换仪表
             if (e.purityRing.score == null && e.ippureDetail.text.isNotEmpty())
                 Text(L(e.ippureDetail.text.replace("出口为 IPv6，IPPure 不给 IPv6 打分", S.ippureV6)), fontSize = 11.sp, color = Muted, lineHeight = 15.sp, // v142加项5
                     modifier = Modifier.padding(start = 32.dp, bottom = 8.dp)) // v86 失败原因放未知行下
@@ -2597,8 +2610,8 @@ fun parseHistory(text: String): List<HistEntry> =
                 typeLine.startsWith("机房") || typeLine.startsWith("Datacenter") -> "server"
                 typeLine.startsWith("商用") || typeLine.startsWith("Business") -> "building"
                 typeLine.startsWith("移动") || typeLine.startsWith("Mobile") -> "wave"
-                typeLine == "VPN" -> "lock"
-                typeLine == "Tor" -> "eye"
+                typeLine == "VPN" -> "key" // v172 VPN图标统一钥匙
+                typeLine == "Tor" -> "onion" // v169
                 typeLine == "非住宅" -> "server"
                 else -> "gauge"
             }
@@ -2609,12 +2622,19 @@ fun parseHistory(text: String): List<HistEntry> =
                 sub = if (e.ipBcastRow.text == "是") S.broadcastNote else "")
             if (e.riskStatus[1].text.contains("无")) { // v120 原 VPN 小卡小字移此；顶部 VPN 已开与此处不矛盾，这是数据库识别结果
                 DetailDivider()
-                DetailRow("lock", S.exitIpType, S.dbNotVpn)
+                DetailRow("key", S.exitIpType, S.dbNotVpn) // v172 锁换钥匙与清单一致
             }
             // v40 删除解锁组（解锁摘要/AI 出口与测速页服务检测重复），只留住宅/广播
             if (e.ipInfoText.text.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
-                Text(L(e.ipInfoText.text).let { if (LangEn) it.replace("proxycheck.io", "proxycheck").replace("ipapi.is", "ipapi").replace("ipwho.is", "ipwho") else it }, fontSize = 12.sp, color = Muted, lineHeight = 18.sp, softWrap = true, modifier = Modifier.fillMaxWidth()) // v89 来源行换行完整显示不截断
+                // v169 来源行均衡两行，避免末尾✓孤行（源数变化时按半数断行）
+                val srcTxt = L(e.ipInfoText.text).let { if (LangEn) it.replace("proxycheck.io", "proxycheck").replace("ipapi.is", "ipapi").replace("ipwho.is", "ipwho") else it }
+                val srcParts = srcTxt.split(" · ")
+                val srcShown = if (srcParts.size >= 4) {
+                    val half = (srcParts.size + 1) / 2
+                    srcParts.take(half).joinToString(" · ") + "\n" + srcParts.drop(half).joinToString(" · ")
+                } else srcTxt
+                Text(srcShown, fontSize = 12.sp, color = Muted, lineHeight = 18.sp, softWrap = true, modifier = Modifier.fillMaxWidth()) // v89 来源行完整显示不截断
             }
             }
             } // detailOpen
@@ -2650,6 +2670,12 @@ fun parseScore(text: String): Int? =
         val c = center; val u = size.minDimension / 24f
         fun o(x: Float, y: Float) = Offset(x * u, y * u)
         when (kind) {
+            "pin" -> { // v171 Lucide map-pin：水滴形+中心圆，天蓝同线宽
+                val pth = Path().apply {
+                    arcTo(androidx.compose.ui.geometry.Rect(o(4f,2f), Size(16f*u,16f*u)), 180f, 180f, false)
+                    cubicTo(20f*u,16f*u,12f*u,21.5f*u,12f*u,21.5f*u)
+                    cubicTo(12f*u,21.5f*u,4f*u,16f*u,4f*u,10f*u); close() }
+                drawPath(pth, tint, style = st); drawCircle(tint, 3f*u, o(12f,10f), style = st) }
             "globe" -> { drawCircle(tint, 8f * u, c, style = st)
                 drawLine(tint, o(4f,12f), o(20f,12f), 1.5.dp.toPx(), StrokeCap.Round)
                 drawArc(tint, -90f, 360f, false, o(8f,4f), Size(8f*u,16f*u), style = st) }
@@ -2761,7 +2787,7 @@ fun parseScore(text: String): Int? =
 @Composable fun DetailRow(icon: String, label: String, value: String, sub: String = "") {
     val shown = value.ifEmpty { "—" }
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        LeakIcon(icon, Accent) // 沉浸试版v6 Lucide裸放统一绿度
+        LeakIcon(icon, Muted) // v169 详情图标改灰与列表一致
         Spacer(Modifier.width(10.dp))
         Text(L(label), fontSize = 14.sp, color = Muted, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 72.dp)) // v162 标签值统一走L() // v103 标签不被固定宽裁/折
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) { // v159 长值多行右对齐，不单字悬挂
@@ -2787,7 +2813,7 @@ fun parseScore(text: String): Int? =
         .then(if (onClick != null) Modifier.clip(RoundedCornerShape(10.dp)).clickable { onClick() } else Modifier)
         .padding(vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            LeakIcon(icon, Accent); Spacer(Modifier.width(10.dp)) // 沉浸试版v6 Lucide裸放统一绿度
+            LeakIcon(icon, Muted); Spacer(Modifier.width(10.dp)) // v169 详情图标改灰与列表一致
             Text(L(label), fontSize = 14.sp, color = Muted)
             Spacer(Modifier.width(8.dp))
             Text(L(source), fontSize = 10.sp, color = Muted, maxLines = 1) // 沉浸试版v6 来源药丸改淡字
@@ -2811,7 +2837,7 @@ fun parseScore(text: String): Int? =
 @Composable fun ChipRow(icon: String, label: String, value: String) {
     val v = value.ifEmpty { "未知" }
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        LeakIcon(icon, Accent); Spacer(Modifier.width(10.dp)) // 沉浸试版v6 Lucide裸放统一绿度
+        LeakIcon(icon, Muted); Spacer(Modifier.width(10.dp)) // v169 详情图标改灰与列表一致
         Text(L(label), fontSize = 14.sp, color = Muted, modifier = Modifier.weight(1f))
         Box(Modifier.clip(RoundedCornerShape(50))
             .background(if (v == "是") Accent.copy(alpha = if (LightMode) 0.14f else 0.24f) else ChipBg)
@@ -2868,41 +2894,28 @@ fun parseScore(text: String): Int? =
             val r = size.minDimension / 2 - 8.dp.toPx() // 无外圈刻度，只留光珠/辉光边距
             val start = -90f // 弧从顶部顺时针按综合分比例
             val displayFrac = frac.coerceIn(0f, 1f)
-            val bp = breath.pulse.value
-            val haloA = if (LightMode) 0f else 1f // v3 浅色去辉光只留干净实色三线
             // 整圆轨道（同主页表盘：深色宽轨、浅色窄轨）
             val ringW = 4.5f // 沉浸试版v5 C：轨道收细
             drawCircle(Track, r, c, style = Stroke(ringW.dp.toPx()))
             if (score != null && displayFrac > 0.003f) {
-                // 沉浸试版v5 C：幕色光晕细弧（同表盘边幕一体），替三线
-                for ((w, a) in listOf(10f to 0.10f, 6.5f to 0.20f, 3.2f to 0.95f)) {
-                    drawArc(col, start, 360f * displayFrac, false,
-                        Offset(c.x - r, c.y - r), Size(r * 2, r * 2),
-                        alpha = a * (if (w > 4f) haloA else 1f),
-                        style = Stroke(w.dp.toPx(), cap = StrokeCap.Round))
-                }
-                drawArc(Color.White, start, 360f * displayFrac, false,
+                // v170 去光晕：单层干净实色弧与轨道同宽，删10/6.5dp低透明光晕层与白芯线
+                drawArc(col, start, 360f * displayFrac, false,
                     Offset(c.x - r, c.y - r), Size(r * 2, r * 2),
-                    alpha = (0.16f + 0.06f * bp) * haloA,
-                    style = Stroke(0.8.dp.toPx(), cap = StrokeCap.Round))
+                    style = Stroke(ringW.dp.toPx(), cap = StrokeCap.Round))
             }
-            // 弧端光珠：柔光晕→色珠身→白芯，圆心落轨道
+            // 弧端圆点：实色珠身落轨道（v170 删柔光晕与白芯）
             if (score != null) {
                 val ha = Math.toRadians((start + 360f * displayFrac).toDouble())
                 val head = Offset(c.x + r * cos(ha).toFloat(), c.y + r * sin(ha).toFloat())
-                drawCircle(col.copy(alpha = (0.05f + 0.08f * bp) * haloA), (6f + 2f * bp).dp.toPx(), head)
-                val beadR = 2.6f // 沉浸试版v5 C 端点收小
-                drawCircle(col, beadR.dp.toPx(), head)
-                drawCircle(Color.White, 1.2.dp.toPx(), head)
-                if (LightMode) drawCircle(col, beadR.dp.toPx(), head, style = Stroke(1.dp.toPx()))
+                drawCircle(col, 2.6f.dp.toPx(), head)
             }
         }
         // 中心：分数居中 + /100，标记小字在下（机房仍不写，与右上角标签不重复）
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.offset(y = (-2).dp), horizontalAlignment = Alignment.CenterHorizontally) { // v168 整列上移2dp，环内风险分字角不再蹭线
             Text(score?.toString() ?: "—", fontSize = 24.sp, lineHeight = 26.sp,
                 fontWeight = FontWeight.Bold, color = if (score == null) Color(0xFF64748B) else col,
                 letterSpacing = (-0.5).sp, style = TextStyle(fontFeatureSettings = "tnum"))
-            Text(S.riskScore, fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Light, color = Muted)
+            Text(S.riskScore, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Light, color = Muted, maxLines = 1, softWrap = false) // v169 环内标签缩一号，英文更宽再缩一号，中英留边距不贴环
         }
     }
     Spacer(Modifier.width(14.dp))
@@ -2943,7 +2956,7 @@ data class LeakItem(val key: String, val short: String, val title: String, val d
     val doneN = states.count { it != 0 && it != 4 }
     Column {
         items.forEachIndexed { idx, item ->
-            if (idx > 0) Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(1.dp)
+            if (idx > 0) Box(Modifier.fillMaxWidth().padding(start = 46.dp, end = 14.dp).height(1.dp) // v168 分割线统一从文字左边起
                 .background(if (LightMode) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.06f))) // v136 分组分割线
             Box {
                 LeakCard(item.key, item.title, item.desc, item.state, item.verdict, item.body, breath) {
@@ -3348,12 +3361,12 @@ fun leakStateLabel(state: Int): String = when (state) {
     if (!expanded) {
         Row(Modifier.fillMaxWidth()
             .background(if (state == 2 || state == 3) leakStateColor(state).copy(alpha = 0.08f) else Color.Transparent) // 天蓝v3异常行8%纯色
-            .clickable { expanded = true }.padding(horizontal = 14.dp, vertical = 9.5.dp), // 沉浸试版v6 行高舒适
+            .clickable { expanded = true }.padding(horizontal = 14.dp, vertical = 10.5.dp), // v168 与风险清单行高统一约43dp
             verticalAlignment = Alignment.CenterVertically) {
-            LeakIcon(when (key) { "rtc" -> "shield"; "ipv6" -> "grid"; else -> "server" },
+            LeakIcon(when (key) { "rtc" -> "arrows"; "ipv6" -> "grid"; else -> "server" },
                 leakIconColor(state)) // 天蓝v3图标默认灰，警告/危险跟状态
             Spacer(Modifier.width(10.dp))
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.Normal, color = OnS,
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = OnS, // v168 标题字号与风险清单对齐
                 modifier = Modifier.weight(1f))
             if (state == 3) { Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) { LineIcon("warn", Amber) }; Spacer(Modifier.width(4.dp)) } // v144 琥珀线条警告图标替Emoji
             Text(shortVerdict, fontSize = 14.sp, fontWeight = FontWeight.Normal, color = shortCol)
@@ -3420,14 +3433,15 @@ fun leakStateLabel(state: Int): String = when (state) {
 }
 
 
-// 沉浸试版v6：泄漏/IP详情行 Lucide 裸图标（server/shield/layout-grid/info，v156 DNS照相机换server叠层，
+// 沉浸试版v6：泄漏/IP详情行 Lucide 裸图标（server/arrows/layout-grid/info，v156 DNS照相机换server叠层，v168 WebRTC盾牌换双向箭头，
 // lucide ISC License，https://lucide.dev）统一线宽1.5去圆角方块容器，与清单六行同语言
 @Composable fun LeakIcon(kind: String, col: Color) {
     val paths = remember(kind) {
         when (kind) {
             "camera" -> listOf("M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z")
             "shield" -> listOf("M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z")
-            "info" -> listOf("M12 16v-4", "M12 8h.01")
+            "arrows" -> listOf("M8 3 4 7l4 4", "M4 7h16", "m16 21 4-4-4-4", "M20 17H4") // v168 Lucide arrow-left-right
+            "info" -> emptyList() // v170 ⓘ加粗重画见下方（圆+实心点+粗竖线，v169细线小点显糊）
             "globe" -> listOf("M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20", "M2 12h20")
             "building" -> listOf("M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z", "M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2", "M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2", "M2 22h20")
             "search" -> listOf("m21 21-4.34-4.34", "m9 11 2 2 4-4")
@@ -3436,7 +3450,9 @@ fun leakStateLabel(state: Int): String = when (state) {
             "server" -> listOf("M6 6h.01", "M6 18h.01")
             "wave" -> listOf("M4.9 19.1C1 15.2 1 8.8 4.9 4.9", "M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5", "M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5", "M19.1 4.9C23 8.8 23 15.2 19.1 19.1")
             "lock" -> listOf("M7 11V7a5 5 0 0 1 10 0v4")
+            "key" -> listOf("M10.4 10.4 20 20", "M16.2 16.2l-2.6 2.6", "M19 19l-2.2 2.2") // v172 Lucide key：左上圆环+斜杆+两齿（候选图朝向），圆环下方画
             "eye" -> listOf("M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0")
+            "onion" -> listOf("M12 6.6C11.8 4.5 10.4 3 8.2 2.4", "M12 6.6C12.2 4.5 13.6 3 15.8 2.4", "M12 6.6C16.2 8.2 21 11.2 21 15.1C21 18.9 17 21.6 12 21.6C7 21.6 3 18.9 3 15.1C3 11.2 7.8 8.2 12 6.6Z", "M12 9.4C9.6 11.1 7.7 13 7.7 15.4C7.7 18 9.3 20 12 20.7", "M12 9.4C14.4 11.1 16.3 13 16.3 15.4C16.3 18 14.7 20 12 20.7") // v170 洋葱加宽撑满框（本体x3–21与锁同宽，v169 x5–19显小）；芽+外层+内层双弧
             "gauge" -> listOf("m12 14 4-4", "M3.34 19a10 10 0 1 1 17.32 0")
             else -> emptyList() // grid 纯矩形下方画
         }.map { PathParser().parsePathString(it).toPath() }
@@ -3447,7 +3463,10 @@ fun leakStateLabel(state: Int): String = when (state) {
         withTransform({ scale(u, u, Offset.Zero) }) {
             when (kind) {
                 "camera" -> drawCircle(col, 3f, Offset(12f, 13f), style = st)
-                "info" -> drawCircle(col, 10f, Offset(12f, 12f), style = st)
+                "info" -> { val st2 = Stroke(1.9f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    drawCircle(col, 9.6f, Offset(12f, 12f), style = st2)
+                    drawCircle(col, 1.15f, Offset(12f, 7.9f))
+                    drawLine(col, Offset(12f, 11.2f), Offset(12f, 16.4f), 1.9f, StrokeCap.Round) }
                 "grid" -> for ((x, y) in listOf(3f to 3f, 14f to 3f, 14f to 14f, 3f to 14f))
                     drawRoundRect(col, Offset(x, y), Size(7f, 7f),
                         androidx.compose.ui.geometry.CornerRadius(1f), style = st)
@@ -3459,6 +3478,7 @@ fun leakStateLabel(state: Int): String = when (state) {
                 "server" -> { drawRoundRect(col, Offset(2f, 2f), Size(20f, 8f), androidx.compose.ui.geometry.CornerRadius(2f), style = st)
                     drawRoundRect(col, Offset(2f, 14f), Size(20f, 8f), androidx.compose.ui.geometry.CornerRadius(2f), style = st) }
                 "wave" -> drawCircle(col, 1f, Offset(12f, 12f), style = st)
+                "key" -> drawCircle(col, 4.8f, Offset(7.2f, 7.2f), style = st) // v172 钥匙圆环
                 "lock" -> drawRoundRect(col, Offset(3f, 11f), Size(18f, 11f), androidx.compose.ui.geometry.CornerRadius(2f), style = st)
                 "eye" -> drawCircle(col, 3f, Offset(12f, 12f), style = st)
                 "v6" -> { drawRoundRect(col, Offset(3f, 6f), Size(18f, 12f), androidx.compose.ui.geometry.CornerRadius(3f), style = st)
@@ -3480,10 +3500,10 @@ fun leakStateLabel(state: Int): String = when (state) {
 @Composable fun ShieldRing(state: Int, breath: Breath, key: String = "dns") {
     // v91 展开与未展开一致：26dp 圆底+类型图标，只变色；检测中不变成省略号、泄露不变成感叹号
     val col = leakIconColor(state)
-    LeakIcon(when (key) { "rtc" -> "shield"; "ipv6" -> "grid"; else -> "server" }, col) // 沉浸试版v6 裸图标
+    LeakIcon(when (key) { "rtc" -> "arrows"; "ipv6" -> "grid"; else -> "server" }, col) // 沉浸试版v6 裸图标
 }
 
-const val SETTINGS = """版本：FreePing v165（发布前三修：关闭应用数据备份，测速历史与检测基线不再随云备份或换机带走；设置页说明按现版重写（天蓝配色、指针表盘、两页、外观四档、中英双语、网站测通 16 项、抖动不剔慢样本），删零调用的液态玻璃与预览依赖；清除检测基线时文件与内存一起清，展开区立即不再显示旧对比基线。其余保持 v164）。以下为v164说明——（换蓝色箭头桌面图标：蓝底#0255FE+白色速度箭头，自适应图标前景按安全区缩放、圆形与旧版图标同步生成，界面与测速检测逻辑不变。其余保持v163）。以下为v163说明——（纯黑AMOLED特调：背景#000000像素全关省电，表面近黑阶梯分层低面#070708/卡面#0E0F11/弹窗#15171A靠明度差分层、滚动内容不在纯黑上直滚减黑色拖影；主文字降灰白#E6E9EE、次文字去蓝#98A2B0防纯白在纯黑上发晕；主色天蓝/上传紫/状态绿黄红降饱和约一成纯黑上不刺眼，表盘弧带压暗、指针银白与刻度灰白压一档、描边去蓝中性化。只动纯黑档，深色/浅色与测速检测逻辑不变。其余保持v162）。以下为v162说明——（英文残留全排查：胶囊智能选站中尾字修复，Engine全部动态模板——选站/探速/切站/错误提示/网站测通详情/泄露详情与技术详情/对比基线/解析器分组/场景气泡/弹窗/地名与国内运营商——英文界面经显示层字典与正则全译，地名反向还原英文原名，中文界面与Engine协议串不动。其余保持v161）。以下为v161说明——（修本地胶囊英文残留：英文界面下本地测速胶囊与国内站名经显示层字典翻译——本地测速Local test、清华TUNA/腾讯云/阿里云/华为云/南大镜像及上传站南航/同济/广工全译，阶段文案与历史记录同口径，中文界面不变、Engine协议串不动。其余保持v160）。以下为v160说明——（动态多路对齐主流：默认下载4路起步、单路还快就加路最高12路，上传4路起步按速度阶梯扩6/8路，与Ookla最少4路动态扩展同口径；设置新增单线程模式开关，开启后探速与正式测下载/上传全程各1路看单连接实际速度，阶段文案标单线程，历史与好站缓存按单/多路分开不混比，默认关、记住选择。平板横屏修复：节点胶囊与表盘弧带补40dp确定性间距不再压住胶囊文字，说明行移左列表盘下方不再被按钮栏切半截；平板竖屏胶囊间距44dp保持。其余保持v159）。以下为v159说明——（英文残留全排查：设置页说明段落英文版整段替换、算法行与WebRTC详情经字符串表/字典翻译、历史标签与泄露详情标签值全走L()；Jitter状态改档位序号绑定切语言不再误显Pending；Latency weak改High latency；检测结论英文按来源数量组织flagged as a datacenter IP by 1 risk-control source；折行统一长值多行右对齐、Exit IP type与Local estimate与网站测通汇总压缩不单字悬挂；黑名单/风控标记补数量口径按真实源数DNSBL 4源/blackbox 1源。其余保持v158）。以下为v158说明——（外观四档：跟随/浅色/深色/纯黑AMOLED，纯黑背景#000000卡面近黑省电、描边勾形，窗口与底栏同步纯黑；中英双语：UI显示字符串抽离Strings.kt字符串表，设置里语言跟随系统/中文/English切换即时生效并记住，Engine内部中文协议串不动、动态文案显示层字典翻译，节点名/站名/国家运营商等数据与长诊断段落英文模式保持原文。其余保持v157）。以下为v157说明——（八项：延迟分档收紧<20极佳/20–50良好/50–100一般/>100偏弱、颜色与场景评分同阈值，40ms不再称低延迟；检测页空状态值列显示—不再每行待检测；纯净度与风险分统一为风险分·越低越纯净；VPN行改名出口IP类型与顶部本机VPN状态区分；风险分旁加分档解释如低风险·住宅网络；检测结果顶部加人话总结出口位置·类型·标记项；表盘量程自适应超900扩到2000不顶格、回零恢复1000；测速完成震动一次、取消失败不震。其余保持v156）。以下为v156说明——（Mbps上下间距对等：居中于读数数字底与状态行顶之间、上下留白相等，数字与状态行位置不变；检测页DNS图标由照相机换Lucide server服务器叠层两横框，折叠行与展开头一致、图标状态色口径不变；其余保持v155）。以下为v155说明——（表盘读数数字上调、其下加灰色Mbps小字居中恒灰不随阶段染色，状态行位置不变；其余保持v154）。以下为v154说明——（合并天蓝试版v1–v13定型：天蓝配色#38BDF8/上传紫#A78BFA、背景#0B0F14卡片#141A22去绿渐变、主按钮淡底无边框、活跃卡细边框随数据色、检测页与网站测通状态色口径、图标色跟主题；指针式表盘：深蓝粗弧带底轨+起点到指针阶段色25%填充下载蓝上传紫、银白细长指针后宽前尖无尾空心小轴心抗锯齿、刻度数字贴弧统一径向全圈可读、读数去Mbps放大居中、状态行行高放松、四场景图标恒灰不染色5点表分、上次灰字提亮；平板节点胶囊与弧带间距拉开不贴。测速口径与v153真实化不变）。以下为天蓝试版v13说明——（成品级细节三处：刻度数字统一径向对齐——倒置区标签翻转180°全圈可读、0/1000不再倒置斜排，标签半径外移约4dp拉开相邻弧长间距、字号11.5→11sp右半侧100/250/500/1000不再挤，角度映射与指针指向不变；下载/上传卡「上次」灰字提亮深色#B6C2D2浅色#475569字重Normal、涨跌绿红语义色不变；表盘状态行「测速完成」行高15sp、与读数间距4→9dp不再紧贴。其余保持v12）。以下为天蓝试版v12说明——（指针按截图长短缩短、后段宽前段针尖：尖端半径内收约13dp与刻度数字内缘留约13dp间隙不压字、零位不再压到「0」，后段约6.6dp宽肩部约4dp前段渐收针尖，两边曲线平滑抗锯齿放大不毛边；角度映射、空心小轴心、弧带阶段色填充、四标恒灰保持v11）。以下为天蓝试版v11说明——（指针照截图形状精修：银白细长楔形、根部约5.2dp渐收至小圆尖贴刻度数字内侧、无尾巴，中心改空心小轴心银白圆环镂空透底与针根比例协调，边缘细描边圆角连接平滑抗锯齿放大不毛边；表盘读数去除Mbps单位、数字放大居中；粗弧带阶段色填充与四标恒灰保持v10）。以下为天蓝试版v10说明——（恢复细长指针精修：根部约4.6dp渐收至小圆尖、尖端贴刻度数字内侧、短尾配重，中心点改实心小轴心银盘+阶段色芯点与针根协调；粗弧带从起点到指针角度填阶段色alpha0.25低透明度，下载蓝、上传自然变紫，填充末端与指针同位；指针抗锯齿细描边平滑斜边放大不毛边，刻度数字统一字号同半径等距对齐，节点胶囊与表圈间距拉开；指针运动去抖与四标恒灰保持v9）。以下为天蓝试版v9说明——（指针钝尖：尖端约3.6dp宽圆钝收尾不尖、根部约10dp宽圆头收尾，中心点去除无轴心圆点；指针运动去抖：改animateFloatAsState临界阻尼1.0刚度140重定向保留速度，旧每帧重启animateTo打断速度是抖动主因，真实跟随不毛刺无过冲；四标图标恒灰不染色测完依然灰色、5点表分保持不变；表盘其余保持v8）。以下为天蓝试版v8说明——（表盘照参考图：深蓝粗弧带底轨约28dp平头收尾、无进度弧无刻度线，刻度数字贴弧带内缘沿弧切线旋转固定浅灰，银白楔形长指针根部粗圆尖端收细银白渐变不随阶段变色+小空心轴心，读数与Mbps仍在底部缺口随阶段蓝/紫，四场景图标保持v7正版表达）。以下为天蓝试版v7说明——（四场景图标恢复正版v153表达：图标中性灰白、瓶颈才轻染——>=4灰白/3琥珀/<=2红浅色加深，未测全暗alpha0.32、测速中中性半亮0.70、测完0.92；5点点亮数=分数同档色压暗，测速中流动波不变）。以下为天蓝试版v6说明——（指针式仪表盘：删进度弧/底轨/末端圆点/上次下载三角/测延迟彗星弧，刻度线与刻度数字固定灰不点亮不随阶段变色；中心楔形指针根部约3dp宽尖端收细+空心轴心圆环中心镂空透底，下载天蓝#38BDF8/上传紫#A78BFA浅色用主题加深色，测延迟指针回零保持下载蓝、完成态指下载终值蓝，指针独立弹簧阻尼1.0刚度190无过冲、由同一展示值经非线性刻度映射、减少动态快速到位；读数与Mbps等宽移表盘底部缺口随阶段蓝/紫，阶段文字合并单行在读数下方，下载完选站期指针回零、正式上传切紫200ms过渡再扫向上传值；主按钮改淡底无边框：深色#38BDF8 alpha0.16底蓝字、浅色#0284C7 alpha0.12底#0369A1字，测速中描边样式不变）。以下为天蓝试版v5说明——（活跃卡边框随数据配色一致：下载天蓝、上传紫、延迟/抖动边框跟数值状态色细线1dp极淡，无值跟主题、变档平滑过渡）。以下为天蓝试版v4说明——（只改浅色深色不动：主按钮#0284C7白字、状态绿#15803D、下载/上传卡先clip卡片shape再画背景曲线消除圆角外直角）。以下为天蓝试版v3说明——（完成态表盘数值/弧/单位统一下载结果与下载色、恢复刻度线数字已达#F1F5F9未达#64748B、上次下载三角尖端贴弧外缘指圆心、检测按钮进度填充直角矩形容器圆角裁剪、检测中文字图标#94A3B8黄色只风险、检测列表图标默认灰警告危险跟状态结果色正常绿警告黄危险红未知灰异常行8%纯色高亮、网站测通可访问✓绿文字灰常规不可访问红字8%底未知汇总灰品牌图标不改）。以下为天蓝试版v2说明——（活跃卡边框改1dp极淡细线、延迟抖动准备启动跟主题、Mbps只蓝/紫、弧渐变起点alpha0.5不发白绿、盘内状态小字提亮、刻度线全删数字低调不点亮、全状态扫残留：设置选中纯主色/记录下载图例跟主题/标题v2、按钮测速中1dp极淡细边+淡底与四卡一致）。以下为天蓝试版v1说明——（基线正版 v153，只换配色：背景#0B0F14去绿渐变、卡片#141A22描边#232B36、主色#38BDF8、上传#A78BFA、状态色仅状态、主按钮纯色测速中透明1.5dp描边、弧宽70% sweep alpha0.25→1指针不发光、刻度已达白未达#64748B、文字alpha1）。以下为v153说明——（测速真实化，真实优先：上传终值只算服务器响应确认的预热后字节、截止后等在途请求确认且分母含等待、在途缓冲与失败请求不计；抖动不剔慢样本全部相邻差平均、卡顿如实拉高；延迟复用连接免握手偏差、首样本弃作预热；下载终值截止快照实际时间窗、截止后字节不计。以下为v152说明——波纹C：历史段因果平滑保留不回改、末端三点渐入实时值、末点严格落当前值，过渡不跳不锯齿；指针弹簧放活：阻尼0.95→0.82、刚度160→320，指针跟真实采样微抖有物理感、过冲约1%不乱跳，启动/下载完回落/上传起步/完成滑回全程自然、圆心=卡片=弧同源、回落负值钳零。以下为v151说明——合并沉浸试版v1–v8定型：下载/上传整卡幕色波形顶边硬切断边幕一体限高不压字、顶部渐变溶黑底、检测页沉浸清单五项短标题靠上+类型胶囊住宅绿亮机房淡显+下卡去泄漏、IP详情与第二屏同语言精修、Lucide图标、5评分点压暗、表盘去光晕、指针弹簧物理动态启动回落上传完成全程自然。以下为沉浸试版v8说明——指针动态真实化：表盘与两卡统一弹簧阻尼0.95刚度160、重定向保留速度，启动/选站/延迟滑回0、下载完回落自然、上传从0起步、完成平滑滑回下载终值严格落定，活跃阶段圆心=卡片=弧同源。其他保持v7。以下为沉浸试版v7说明——表盘去光晕：弧轨幕色光晕层与端点呼吸晕全删，只留7.5dp细弧+端点色珠白芯，盘内径向渐变保留。其他保持v6。以下为沉浸试版v6说明——检测页一屏放下：机房行取消少一行、行高保持舒适、首卡收紧，850整页全露不被按钮切；下卡DNS/WebRTC/IPv6去泄漏只留名称；DNS/WebRTC/IPv6/IP详情图标改Lucide裸图标camera/shield/layout-grid/info去方块统一；IP详情展开A：未知去空进度条、来源药丸改淡字、分组标题降重、详情图标Lucide裸放统一绿度；第二屏A：网站测通格子去底块裸图标、去问号只留未检测、延迟提示条幕色微亮不整块黄、记录曲线幕色填充+图区限高标签不压线；清单取消机房IP行剩五项按标题短到长排Tor/VPN/代理/黑名单/风控标记，首卡类型胶囊恢复常显（住宅绿亮、机房琥珀淡显、未检测不显），详情内部不动。其他保持v5。以下为沉浸试版v5说明——顶部绿晕拉长淡出：半径1.55屏宽多停靠点平滑衰减，顶栏与页底同一圆心连续绘制、去顶栏分割线，自然溶进黑底无分界；浅色极淡续接；检测页C沉浸重做：首卡径向幕色渐变+风险环幕色光晕细弧端点收小、六小卡合并清单卡六行（Lucide裸图标route/lock/eye/server/flag/ban、已标记行幕色微亮染色不整块黄底）、删首卡机房重复药丸，语义数据遮蔽国旗不变。其他保持v4。以下为沉浸试版v4说明——四场景图标改Lucide矢量图标（globe/gamepad-2/monitor-play/video，ISC许可）统一线宽小尺寸清晰、颜色只随分数档染默认中性、裸放无框；场景5评分点缩小压暗：直径4.5→3.5dp、点亮alpha0.95→0.55、测速流动峰0.90→0.55、未亮点再压暗，图标主角点配角不抢戏，三态语义保留；其他保持v3。以下为沉浸试版v3说明——（B沉浸表盘：弧轨收细7.5dp+幕色光晕两层与四卡波形同语言、盘内极淡径向渐变中心微亮向外淡出、端点白芯收小且幽灵三角径向外移拉开不挤、刻度数字与暗轨提亮、圆心数字与Mbps收紧；表盘比例/位置、状态小字红线位、数值同源、弧刻度校准、测延迟彗星残影、四卡整卡波形均保持v2。以下为沉浸试版v2说明——去两头淡化：波形顶边硬切断铺满整卡，幕色纵向渐变加强，波纹真感靠幕色与边缘切断体现。以下为沉浸试版v1说明——下载/上传整卡背景波形、幕色加强、两端渐隐8dp。以下为正版 v150 说明（波形顶边+端部渐隐：下载/上传波形改回左右顶卡边全幅，线条与填充左右末端约16dp alpha渐隐淡出，视觉断开不连成一条、线头不生硬裁切；填充底部渐隐到0去色块感。以下为 v149 说明——四卡打磨：延迟文案与颜色统一80/200阈值（203红=延迟较高）；抖动阈值放宽20/40（16ms良好绿）；波形区加高54dp、yMax收紧、曲线抬离卡底占满高度；上次行间距拉开、波形上移上下均衡。波形贴边修：下载/上传卡波形左右各内缩14dp对齐卡内文字左距，线头线尾完整露出、填充同步收进、底部贴边保留，两卡波形隔缝断开不再连成一条。以下为 v148 说明——修波形切页消失与滑动重影：下载/上传采样曲线状态上提持有、两页预组合不回收，测完滑到检测页再滑回波形保留，重测清零不变；滑动中途不再首次组合相邻页，过渡无双份残影。以下为 v147 说明——修遮蔽出口IP假开关：检测页首卡/IP详情出口IPv4·IPv6/IPv6面板公网与IPv4出口行/判定与对比基线出口地址按开关打码，IPv4保留前两段、IPv6保留前两组，切换立即生效；复制报告保留完整；检测后首卡地球图标换出口国家国旗；删波形45%参考虚线与空态虚线底轨；测延迟扫描弧改彗星残影拖尾。以下为 v146 说明——合并曲线试版v9定型：实时波形曲线、4场景图标+5评分点三态、圆心下载大数字、状态小字表盘内圈底部、表盘放大、数值同源、弧对数校准、幽灵三角、DNS照相机图标、延迟色80/200。以下为试版v9说明——状态小字下移至表盘内圈底部0/1000刻度数字下方居中，其他保持v8。以下为试版v8说明——状态小字移入表盘内圈Mbps下方极淡居中，表盘外原行去掉、场景图标条上移收紧，表盘比例保持v7。以下为试版v7说明——表盘放大、场景5点三态、未测清旧曲线。以下为试版 v6（弧端点圆点收至与9dp弧轨同宽居中贴轨、表盘圆心上移状态小字与弧尾分离不穿字、下载/上传曲线末点严格落当前/最终展示值且阶段收尾衰减样本修剪、场景图标条测速中常显上次/中性不留空、图标下5评分点点亮数=分数、幽灵三角恒绿贴弧。以下为试版v5说明——数值同源圆心/卡片/弧同一展示值完成态吸附最终值、弧刻度段内对数插值校准、三角去绿晕底、场景评分加权对齐延迟色档、活跃卡去泛绿底、空态去蓝线残留、表盘放大间距收紧状态小字收窄。以下为试版v4说明——（完成态弧严格落最终下载值+翠绿渐变、圆心改最终下载大数字、新增4场景评分条、波形中值+滑动平均去毛刺、延迟色统一80/200、DNS泄漏行图标换照相机；最终打磨删中心脉冲环、场景图标去文字点击气泡、波形线宽1.4dp、活跃卡描边弱化非活跃0.65。以下为试版v3说明——脉冲环/幽灵三角/波形定稿A。以下为试版 v2（基线 v145；修 v1 无历史看不到曲线：下载/上传卡曲线改测速中实时采样（区间速率平滑、每150ms一点保留36点、纵轴峰值平滑扩展），测完保留本次曲线，未测速有历史显示历史、无历史极淡网格+虚线底轨；整宽平滑曲线+细网格+渐变填充，下载翠绿上传蓝紫；其余与 v145 相同。以下为试版 v1 说明——只改下载/上传卡曲线：整宽平滑曲线+细网格+曲线下渐变填充，下载翠绿上传蓝紫，空态只留虚线底轨。以下为 v145 说明——开源收尾：设置页外观/隐私/数据/关于4组真实功能；浅色顶带与空态Mbps/指针红色残留修复；黑名单已检测未查到显示未知；空态卡片不残留历史曲线。以下为 v144 说明——修IPv6泄漏面板IPv4出口错显IPv6地址：该行严格只显IPv4、出口为IPv6时显示未获取；公网IPv6标签与右侧地址第一行顶部对齐；警告状态彩色Emoji换琥珀线条警告图标。以下为 v143 说明——表盘动态优化：单条平滑主渐变弧轨+贴合弧轨中心发光端点，去多余细亮线/多层同心光圈/分段环/内弧/拖尾/指针，刻度不被压；移除表盘中央本次曲线，中央数字与完成结论留呼吸空间且结论淡入；阶段色统一——延迟琥珀、下载翠绿渐变、上传表盘与上传卡边框/图标/折线同蓝紫渐变；指针/弧轨/中央数值300ms缓动同步、扫过刻度提亮、测速中端点呼吸、阶段色300ms过渡、实时进度等宽数字防抖；下载/上传卡已出结果不再误显待测量（已完成/测量中），非活跃卡压暗回调更可读。以下为 v142 说明——四段式布局重构根治遮挡+检测页细节：顶栏与状态栏无缝统一微光、DNS解析器IPv4双列IPv6单列完整显示且抽样一台改示例解析器、检测进度内嵌按钮翠绿填充、IPv6面板本机地址结构化行+接口胶囊且删重复出口总结行、IP详情网络区同显IPv4/IPv6与IPPure走IPv6说明及风控标记+10与IP类型机房IP及风险分实心填充条、键值冒号统一与胶囊字提亮、Hero空态去留白；四段式：顶栏实色恒定高+分割线不随滚动收起、中间滚动区weight占满剩余空间下边界停在主按钮栏上方、主按钮栏与底栏各为独立实色占位行且底栏处理手势条安全区；移除浮层环境光、页底羽化与滚动渐变遮罩，不再估算paddingBottom；检测评分卡来源行空态不预留高度自适应、表盘待测光环收小且占位改细短横。测速页首屏锁定：测速页手机竖屏首屏区精确锁定视口高，表盘区权重吸收高度差——空间紧时表盘等比收缩、四卡永远锚定固定按钮上方完整露出，下一张卡恒在折叠线下不露边；不再靠 heightIn 保底与像素推算，真机视口偏矮或大字体四卡长高也不再被按钮区压出残边。以下为 v141 说明——全界面卡片阴影残留清理：删未使用的液态玻璃阴影/高光描边死代码，卡片光晕、上下羽化与呼吸染色叠层全部去掉；四卡激活、六卡、网站小卡描边改单层统一 0.5dp 细线，不再双描边或描边被底色盖出毛边；半透明卡面（顶栏齿轮、节点胶囊、六卡语义底、网站封堵底、弹窗）落成不透明实色，弹窗与根 Surface 阴影/色调高度归零；环境光收弱、浅色光晕改顶部居中并删底部两圈光斑，底栏去整块底色只留选中胶囊，页底羽化与滚动遮罩收短收淡，浅深两色卡边干净统一。以下为 v140 说明——修两页左上角裁剪残留白边：页底改全宽贴边、上下边缘羽化渐入融回顶部环境光晕，不再内缩硬切形成左上角亮边，内容边距与滑动防穿透不变；检测页首卡光晕改在描边之下绘制，左上描边不再被刷亮。以下为 v139 说明——修检测完成态 IP 详情被主按钮遮挡：首卡来源行高度常驻预留，完成态不再跳高顶出半行；六卡与泄漏/IP 详情行距收紧，完成态整页装下 IP 详情完整露出；小屏/大字体仍溢出时检测结束自动滚一小段定位到底。以下为 v138 说明——换装新图标：声波箭头图标颜色与工具翠绿统一、自适应图标背景 #0B1110；修滑动重叠：每页加不透明渐变底并裁剪到页界、主按钮改按 settledPage 切换滑动中不中途翻字，两页不再穿透叠字按钮字叠。以下为 v137 说明——收尾细节打磨：检测页未见泄漏用词统一、IPv6泄漏标题、风险分分级改低风险/中低风险/风险偏高/高风险并标风险分；测速上次变化0%改持平中性灰、去状态绿点、主按钮绿饱和收敛；网站测通未知统一琥珀、不可访问玻璃红底细描边；记录数值单位间距统一、折线低峰值动态纵轴且峰值标签避网格线；滚动底部留白、主按钮上方渐变遮罩、顶栏滚动细分割线；逻辑不变。以下为 v136 说明——完整UI改版、表盘不动：深空暗色渐变+顶部翠绿微光、卡片细描边、两页主按钮统一底栏上方48dp圆角16三态、底栏轻量图标胶囊、节点胶囊居中常显、四卡收紧88/80dp卡底折线与时钟/波形图标、检测页Hero评分环说明（分数越低越纯净不反转）、六宫格纯中文命名待检测、四项合并单卡分割线、WebRTC盾牌/IPv6网格图标、顶栏本机VPN已连接；功能逻辑不变。以下为 v135 说明——表盘借 nPerf 光晕刻度思路：刻度逐根点亮带光晕、内弧光珠、细指针，尺寸布局冻结；整体配色深青薄荷：深色底 #062B2E、卡 #0B3D40、主色下载 #3DFFB8、上传 #38D6E8，浅色独立设计底 #EFFAF6 白卡深青字主色压深；名称图标功能不变。以下为 v134 说明——断开测速与检测页首卡关联：测速 startTest 不再 fetchIp，只点开始检测才查 IP；顶栏 VPN 状态行字体 14→12sp。以下为 v133 说明——DNS 检测修 fake-ip 冲突：bash.ws 子域名改 TXT 原始查询绕过 fake-ip 拦截、整轮为空换新 ID 重测、失败兜底 dnsleak.dev；六卡与首卡间距与下方一致：六卡首行去掉叠加的顶距，外层列距 CardGap 即为首卡到六卡间距，与六卡行距及下方卡距统一 6dp。以下为 v132 说明——六卡未测前参考首页四卡改白卡面、撤掉 v131 加的边框，浅色未知态不再灰绿看不清，已标记/未标记语义色保留；检测页遮挡改整体上移：卡片大小不变，收顶栏与按钮区空档、进度条收进按钮下方间隙不再预留撑高，内容整体上移约34dp，检测后 IP 详情完整露出不被按钮压；滑动过渡修重叠穿透：撤两页缩放半透明淡入、页与按钮区裁剪到界、检测按钮常驻组合随滑动淡入不中途突然出现、顶栏收放改 settledPage、底栏选中色只归一侧且撤选中放大，滑动中不再两页叠字与选中态叠。以下为 v131 说明——修检测页遮挡与六卡顺序：检测中进度条高度常驻预留、按钮区预留高同步加大，按钮不再压住 IP 详情卡只露上半截，布局不跳；六卡恢复固定原顺序代理/VPN/Tor/机房/blackbox/黑名单，不再按已标记排序把 blackbox 顶到第一；浅色六卡底色加深并加语义色描边，与浅背景区分。以下为 v130 说明——顶栏改版测速/检测通用：去掉单独网络状态卡片与🙈表情，标题区两行——第一行 FreePing+标准线性齿轮（24dp，线宽同底栏），第二行 14sp 灰白小字只显示网络状态不显示检测/测速结果，圆点 VPN 已开绿、未开灰、无网红；标题区上下内边距各 12dp、与第一块内容留 16dp，下方内容上移填补原状态卡；页面滚动时标题区收成一行只留 FreePing+设置，背景半透明深色；出口 IP 显示放检测页首卡与 IP 详情，顶栏不放；顶栏与手机状态栏分界线取消（状态栏透明、背景延展过渡），底栏不动。以下为 v129 说明——顶栏复制按钮取消，小猴子保留；IP 详情行改与 DNS/WebRTC/IPv6 三行同图形：圆形图标底+标题+右侧箭头，空态不显示「未检测」，检测后运营商·ASN 保留。以下为 v128 说明——代理测速无胶囊底只灰字显示，只在测速进行时出现，静止/完成淡出消失，行高占位保留布局不跳动。以下为 v127 说明——未检测空态语义修正：首卡左上与 IP 详情显示「未检测」、两页共用顶栏不显示「获取中…/检测中…」、主页网站测通空态显示「未检测」，检测进行中才显示查询/获取中；「暂无分数」只留环下一处，环内不再重复；「本次曲线」文字与折线波峰固定 8dp 间距，波峰最高不碰字。以下为 v126 说明——关闭首卡自动检测：打开 app/进检测页不自动 fetchIp，只点开始检测按钮才检测；顶栏状态与记录刷新保留。以下为 v125 说明——修可展开卡按压内卡边：网站测通/测速记录/DNS·WebRTC·IPv6三行/IP详情全部可点击展开卡，卡头贴齐卡边、水波裁剪到卡片圆角（折叠四角、展开上两角），不再透出内缩直角矩形；解析器列表/技术详情等子行水波同样裁圆角。以下为 v124 说明——首卡圆圈撤回正式版修改前 v121 状态，v122/v123 圆圈改动全部撤回，其余保持 v121。以下为 v121 说明——IP详情类型行图标随值变：住宅房子、机房服务器，商用大楼、移动波纹、VPN锁、Tor眼睛、未知仪表；本地估算房子换计算器，proxycheck盾牌换放大镜检查，与底栏检测盾牌不重复。以下为 v120 说明——六卡 VPN 小卡小字「数据库未识别为 VPN」删除，移入 IP 详情展开区「类型」组显示，语义保留。以下为 v119 说明——六卡「黑名单」小旗换禁止名单图标（名单文档+禁止圆斜线），与 blackbox 小旗不重复，blackbox 不动；三条泄露行标题去「泄露」二字，只留 DNS / WebRTC / IPv6。以下为 v118 说明——六卡「代理 Proxy」小盾牌换绕路转发图标（虚线弯路+两端点），与底栏「检测」盾牌不重复，底栏不动。以下为 v117 说明——首卡「出口IP（经代理）」标签整行删除。以下为 v116 说明——检测页删「泄露检测」标题行，三条泄露行保留；首卡保持 v115 原样，右上角复制图标取消，出口IP行只留标签不显示IP数字，顶栏状态卡复制图标调小，「什么是泄露」整卡删除。以下为 v115 说明——修 v114 滑动闪退：底栏按钮区高度插值在两 Tab 下数组越界，改线性插值。以下为 v114 说明——大整合：IP信息+泄露检测合并为「IP 与安全」单页，底栏精简2 Tab（测速/IP与安全）；单页纵向滚动：IP纯净度概览（复制报告精简为概览卡右上角图标）→风险标记2×3网格压矮→泄露检测区（标题+DNS/WebRTC/IPv6三条紧凑可展开行默认收起，DNS展开按国家+ASN分组双列纯IP网格，什么是泄露入口）→IP详情；底部通栏单主按钮开始/重新检测同时刷新IP与三项泄露，移除双按钮。以下为 v113 说明——表盘内「本次曲线」折线收窄至内圆直径约一半、左右居中，两端与刻度0/1000各留空隙不触碰；文字与折线整体上移8dp，保持间距互不压线，测试中与完成态同位。以下为 v112 说明——修测试中「本次曲线」被绿折线遮挡穿字：仅测试中折线下移14dp、标签上移12dp，合计拉开26dp；完成态保持 v111 原样不破坏；IP页六卡上方标题行整行删除，综合风险分下方黄字「未上黑名单，但已被识别为机房/代理类 IP」删除（灰字来源行保留），「数据库位置，仅供参考」与「综合风险分 · 越低越好 ?」两行全删。以下为 v111 说明——测完黄色提示条移出首屏四卡、放折叠线下方与测速记录相邻，出现不再顶动首屏布局与顶部节点胶囊；文案精简单行「延迟偏高，可关闭代理后对比测速」；表盘折线下移收高，与「本次曲线」文字留足间距不穿字。以下为 v110 说明——修四卡下方仍露细边：改确定性布局：首屏区高度钉死为视口高、权重填充把四卡底边钉在底栏上方，下一张卡完全在折叠线下，任何高度都不露边，不再靠推算公式。以下为 v109 说明——四卡再下移 22dp。以下为 v108 说明——撤回 v103 基线再改：v104–v107 的表盘收缩/记录上移/按钮腾位/表盘上移全部撤销，回到 v103 布局；只改一处——竖屏测速页四卡整体下移，首屏完整露到四卡为止，下方网站测通与测速记录推到折叠线下不露边、不被底栏压半截，滚动查看；下移量按视口高动态计算，真机高度不同也成立，大字体自动扣减；表盘尺寸恒定、按钮与底栏按 v103 原样；IP 页风险标记六卡去掉外层大框，六卡直接放、标题行保留；泄露页「什么是泄露」卡改默认收起只露标题行，点开展开全文。以下为 v103 说明——修字体缩放裁数值：测速记录小数/延迟在平板大字体下被固定列宽裁掉，现列宽随缩放长、整行超宽字号等比缩小兜底，数值完整；卡片间隙全界面统一 6dp 细缝，六卡/四卡/网站网格横竖同距、等宽等高，外角圆弧内角四方拼合成整块；网站测通补 Instagram 与 Reddit，14→16 项补满 4×4。以下为 v102 说明——小屏不横屏、大屏横屏自适应：手机锁竖屏，平板可横竖旋转进横屏布局；旋转不重建页面，测速状态不丢。以下为 v101 说明——修复横屏不生效：删除竖屏锁定，手机和平板旋转即可进入横屏布局。以下为 v100 说明——横屏适配：平板/手机横屏测速页左右分栏，左芯片+表盘+按钮、右四卡+网站测通+测速记录可滚动，表盘按高度缩放不截断；IP 页与泄露页横屏限宽 800dp 居中不拉伸，底栏横屏限宽居中；竖屏布局冻结不变。以下为 v99 说明——泄露页对比改版：删总结下方「对比：代理开 vs 代理关」药丸，对比并入 DNS/WebRTC/IPv6 每张卡展开区多一行对侧基线（代理开时显示代理关基线、代理关时显示代理开对比），无基线数据不显示，状态不再与卡片重复；盾牌下总结结论行删除（与三卡重复），只留检测中/待检测/部分完成的进度小字。以下为 v98 说明——合并字号试版 v1–v6 全部改动：全界面字号字阶统一、卡标题同号、展开不跳字号；网站测通删重复徽章汇总分段点亮；删顶部提示行保大表盘、中心结论 15sp、本次曲线下挪、涨幅超 300% 改差值；测速记录去卡片胶囊化、上传浅紫蓝、折线去填充 Y 轴去 50、延迟抖动按主页面阈值着色，记录列表日期灰与节点同色、下载上传各带 Mbps 小数点对齐；DNS 解析器表格每行国旗 IP+运营商靠右、删地区列、IPv6 间距拉开、国内警告行红色置顶、概要右对齐。以下为 v97 说明——只改上传态顶部环境暗光：橄榄绿随上传切换极淡靛灰蓝、900ms 与表盘同速渐变，下载态保持绿；其他全不动。以下为 v96 说明——上传主色换浅紫蓝，表盘指针/曲线/上传卡同步，与偏高黄/较差红分开；激活卡改暗底+1dp亮色描边+10%微染色，不整块实色；停止按钮深炭灰底+红字红点；图标换绿到浅紫蓝声波图，与下载绿/上传浅紫蓝呼应，居中裁剪入圆形安全区；比例布局全不动。以下为 v95 说明——换声波箭头图标，主体居中裁剪；界面比例布局全不动。以下为 v94 说明——按键去玻璃边缘改实色，主按钮深绿实色渐变、次级按钮实色卡面、停止态实色浅红/暗红；比例布局表盘卡片全不动。以下为 v93 说明——三页卡片去玻璃改实色卡面，卡片边缘不再透色折射；比例大小布局表盘按钮全不动。以下为 v92 说明——底栏选中态改深绿实底融进墨绿页，不再暖灰褐跑色；IP 信息图标放大与测速/泄露视觉统一尺寸；去掉导航栏外边框，IP/泄露页按钮与导航不再叠成两条厚块。以下为 v91 说明——大盾牌勾去除只留波纹变色；泄露展开图标与未展开一致26dp类型图标只变色，检测中不变成省略号、泄露不变成感叹号；说明卡底垫修完整露出；风险分三行图标颜色与分数一致；主页表盘下载测完选站阶段指针自然回位停顿、颜色绿到浅紫蓝900ms渐变、上传从0对应起步；四卡下载/上传/延迟/抖动与表盘同步真实值不滞后。以下为 v90 说明——图标改：大盾牌原暗色波纹保留只变色，待检测灰盾、未发现泄露主页绿、有泄露琥珀、检测中琥珀，不换图形不加新动画；三行卡片绿勾换各自类型图标 DNS 地球/WebRTC 摄像头/IPv6，图标与右侧文字同色随真实结果（未见泄露绿、需留意/检测中琥珀、泄露红、未检测灰）；IP 详情风险分三行小图标不再重复，IPPure 地球/proxycheck 盾牌/本地估算房子，结构仍一致。以下为 v89 说明——综合分改三家算术平均，缺源按可用家数平均，问号与复制报告同公式手算对得上；有机房标记时评语最高只显示一般，环色黄绿偏黄与结论一致；来源行换行完整显示；地名去重如新加坡不再重复；测速页按钮上移约40px上下均衡。以下为 v88 说明——修 v87 两处：VPN 卡小字「数据库未识别为 VPN」被裁——六卡50→56dp、行高收紧，环高110→102dp 与行距让位，IP 详情标题首屏仍完整露出；圆环下评语恢复，机房/blackbox 时也显示纯净/一般/高危；有标记低分环色绿黄之间收到不偏黄。交付前按手机尺寸渲染预览截图逐项核对裁切/遮挡/评语/颜色。以下为 v87 说明——IP 页遮挡根治：主卡两行灰字并一行、圆环高120→110dp、风险六卡54→50dp、主卡与风险卡内边距收1dp，IP 详情标题首屏完整露出不被按钮区裁半截，展开后来源行完整露出；详情风险分进度条改三线式与圆环一致，中间主线亮两边细线暗白芯压主线弧端小光珠，长度=风险分颜色阈值不变；右边分数改细体。以下为 v86 说明——IP 页收尾：详情展开等内容高度稳定后再自动滚到底，底部余量加大，来源行完整露出不被复制报告/刷新按钮压半截，来源列全六源含失败的 IPPure；主卡报错收一行灰字「综合分基于N个来源（IPPure暂不可用）」，失败原因放详情 IPPure 未知行下；机房定位加小字「数据库位置，仅供参考」；结论句改「未上黑名单，但已被识别为机房/代理类 IP」对上机房+blackbox 两黄标记，圆环保留不改光谱条；本地估算进度条下常显加分明细，原始数据行收进复制报告。以下为 v85 说明——IP 详情评分区三家口径一致：标题「风险分 · 越低越好」只写一次；本地估算改风险分，基础 0 分按标记加分（机房+30、代理+35、VPN+25、Tor+45、黑名单+40、滥用标记+20、blackbox+10，无标记 0/100），算法点开列每项；三行同结构同中性图标，右「分数/100 · 评语」，评语颜色统一 0–30 纯净绿/30–60 一般黄/60–100 高危红，条长=风险分；综合分改三家加权平均 IPPure×2+proxycheck×1+本地估算×1，问号说明与三行对得上，主卡评语不再「极度纯净」；类型统一只用「住宅」，徽章与详情一致；详情展开自动滚到底，来源行不被按钮压。以下为 v84 说明——IP 页下方遮挡修：卡间/圆环高/风险六卡高/详情卡内边距收紧，IP 详情行首屏完整露出不被复制报告/刷新按钮压；综合分圆环去掉外延刻度，显示条改三线原理参考主页表盘——中间主线亮、两边细线暗，弧长仍按分数/100、颜色随分数柔和变化、光珠在弧端、分数居中。以下为 v83 说明——IP 页综合分圆环改方案三：整圆环 360°、弧从顶部顺时针按综合分比例、弧端光珠白芯、外圈窄刻度环贴近主环、短细刻度点亮随弧、分数居中加 /100；弧长与刻度点亮长度=分数/100整圆比例、光珠在弧端，色彩随分数0–30绿/30–60黄/60+红柔和版，刷新动画到新分数，环放大保持；颜色控制不用饱和亮黄绿，沿用现有柔和色与结论句同源，发光克制，浅深两色。以下为 v82 说明——泄露检测中状态色改用第一页上传琥珀（深#FFA726/浅#B45309）：盾牌、检测中文字、三卡检测中、进度条统一琥珀，不再青色；IP 页综合分圆环改与第一页仪表同语言：270°细弧轨道、虚线外圈、分段环、刻度、三条细线、光珠标记，分数色与结论一致；顺手修泄露检测中 IPv6 出口行仍露（只检测完成后详情露）、说明卡 DoH 行被按钮压（雷达与说明卡压缩）；IP 圆环放大、主卡出口 IP/地区/综合风险分等字迹按比例缩小，风险标记卡行距与六卡高度收紧，卡底完整露出不与复制报告/刷新按钮重叠。以下为 v81 说明——修 IP 页风险六卡高度不一致：六卡固定同高，VPN 小字保留不撑高，图标统一对齐；其他不动。以下为 v80 说明——泄露页下方布局收拾：代理提示与 DoH 一行并进「什么是泄露」说明卡，IPv6 出口行收进检测后详情，三卡内边距收紧同高对齐；其他页、判定、语义不动。以下为 v79 说明——v76 定版 + 两处语义修改：IP 主卡地区上方加出口 IP 行，标经代理/直连真实出口，默认遮蔽并与顶部猴子联动记住状态；删圆环内「机房 IP」，与右上角机房标签不重复。以下为 v76 说明——修 DNS 判定跳变：没基线也没见国内解析器判绿色「未见泄露」；国内/基线解析器占多数才直接判泄露，少数台命中复测一轮再现才判，抽样偶发不翻转；基线取出现最多的运营商不被随机首台覆盖；修复建议只在真泄露时出现）
+const val SETTINGS = """版本：FreePing v173（英文措辞：抖动副标题Good stability改Stable，更合英文网络工具习惯，中文稳定性良好不变、分档梯度不变。其余保持 v172）。以下为v172说明——（三处小修：风险清单「出口 IP 类型」行改名「出口 VPN」——该行查的是出口被识别为 VPN 的标记、不是 IP 类型，机房/住宅类型仍看首卡胶囊，清单/IP详情/人话总结三处同步、值未标记不变；顶卡人话总结地名只留城市，消窄列折行孤字；该行图标锁换钥匙，清单与详情一致。以下为v171说明——三处小修：测速记录行英文不再挤爆——延迟标签Latency改短Ping、抖动保留Jitter全称、延迟/抖动改比例字体等宽数字、Mbps与延迟间保底间距，Jitter数值完整不被右边缘裁掉，中文记录不变；节点胶囊图标地球换定位针，不与场景第一个网页地球图标撞形，场景图标不变；网站测通卡降高——卡头内边距与刷新钮收紧、16站格子图标32→28dp与上下内边距收紧，展开整卡约418→350dp、折叠约72→56dp，16站完整可读。其余保持 v170）。以下为v170说明——（三处小修：Tor洋葱图标本体加宽撑满22dp框与同排锁/代理视觉尺寸齐、内层双弧不糊；IP详情ⓘ图标加粗重画（圆线加粗、i改实心点+粗竖线）不再显糊；风险分圆环去光晕——删低透明光晕层/白芯线/端点柔晕，单层干净实色弧与轨道同宽、弧端实色圆点，分数与环内标签不动。其余保持 v169）。以下为v169说明——（三处小修：风险圆环内「风险分」标签缩一号、英文改短为Risk，中英左右留边距不再贴环、弧端圆点不压字，分数与圆环不动；Tor图标眼睛换手画洋葱（芽+外层+内层双弧同线宽，22dp可认），风险清单与IP详情类型行一致；IP详情展开区来源行均衡两行不再末尾✓孤行，详情图标蓝色改灰与列表一致，IPPure图标地球换仪表不再与出口IPv4撞形。其余保持 v168）。以下为v168说明——（检测页五项小修：DNS/WebRTC/IPv6/IP详情分割线统一从文字左边起与风险清单一致；两组行高统一约43dp、标题字号对齐，IP详情空态横杠字号颜色与上三行对齐；风险圆环中心列上移2dp，环内「风险分」字角不再蹭线；空态首卡第二行占位换「点开始检测查看出口与风险」不再重复风险分说法，检测后IP·运营商·ASN不变；WebRTC图标盾牌换双向箭头，不与底栏「检测」撞形。其余保持 v167）。以下为v167说明——（场景图标点按气泡拼入档位词：网页极快/流畅、游戏流畅/卡顿、视频4K/1080p/720p、通话清晰等，如「视频 4/5 · 4K · 下载 113.9 Mbps · 抖动 31 ms」，英文长气泡限宽换行不溢出；评分口径不变。胶囊只标单线程/多线程不带数字保持。其余保持 v165）。以下为v165说明——（发布前三修：关闭应用数据备份，测速历史与检测基线不再随云备份或换机带走；设置页说明按现版重写（天蓝配色、指针表盘、两页、外观四档、中英双语、网站测通 16 项、抖动不剔慢样本），删零调用的液态玻璃与预览依赖；清除检测基线时文件与内存一起清，展开区立即不再显示旧对比基线。其余保持 v164）。以下为v164说明——（换蓝色箭头桌面图标：蓝底#0255FE+白色速度箭头，自适应图标前景按安全区缩放、圆形与旧版图标同步生成，界面与测速检测逻辑不变。其余保持v163）。以下为v163说明——（纯黑AMOLED特调：背景#000000像素全关省电，表面近黑阶梯分层低面#070708/卡面#0E0F11/弹窗#15171A靠明度差分层、滚动内容不在纯黑上直滚减黑色拖影；主文字降灰白#E6E9EE、次文字去蓝#98A2B0防纯白在纯黑上发晕；主色天蓝/上传紫/状态绿黄红降饱和约一成纯黑上不刺眼，表盘弧带压暗、指针银白与刻度灰白压一档、描边去蓝中性化。只动纯黑档，深色/浅色与测速检测逻辑不变。其余保持v162）。以下为v162说明——（英文残留全排查：胶囊智能选站中尾字修复，Engine全部动态模板——选站/探速/切站/错误提示/网站测通详情/泄露详情与技术详情/对比基线/解析器分组/场景气泡/弹窗/地名与国内运营商——英文界面经显示层字典与正则全译，地名反向还原英文原名，中文界面与Engine协议串不动。其余保持v161）。以下为v161说明——（修本地胶囊英文残留：英文界面下本地测速胶囊与国内站名经显示层字典翻译——本地测速Local test、清华TUNA/腾讯云/阿里云/华为云/南大镜像及上传站南航/同济/广工全译，阶段文案与历史记录同口径，中文界面不变、Engine协议串不动。其余保持v160）。以下为v160说明——（动态多路对齐主流：默认下载4路起步、单路还快就加路最高12路，上传4路起步按速度阶梯扩6/8路，与Ookla最少4路动态扩展同口径；设置新增单线程模式开关，开启后探速与正式测下载/上传全程各1路看单连接实际速度，阶段文案标单线程，历史与好站缓存按单/多路分开不混比，默认关、记住选择。平板横屏修复：节点胶囊与表盘弧带补40dp确定性间距不再压住胶囊文字，说明行移左列表盘下方不再被按钮栏切半截；平板竖屏胶囊间距44dp保持。其余保持v159）。以下为v159说明——（英文残留全排查：设置页说明段落英文版整段替换、算法行与WebRTC详情经字符串表/字典翻译、历史标签与泄露详情标签值全走L()；Jitter状态改档位序号绑定切语言不再误显Pending；Latency weak改High latency；检测结论英文按来源数量组织flagged as a datacenter IP by 1 risk-control source；折行统一长值多行右对齐、Exit IP type与Local estimate与网站测通汇总压缩不单字悬挂；黑名单/风控标记补数量口径按真实源数DNSBL 4源/blackbox 1源。其余保持v158）。以下为v158说明——（外观四档：跟随/浅色/深色/纯黑AMOLED，纯黑背景#000000卡面近黑省电、描边勾形，窗口与底栏同步纯黑；中英双语：UI显示字符串抽离Strings.kt字符串表，设置里语言跟随系统/中文/English切换即时生效并记住，Engine内部中文协议串不动、动态文案显示层字典翻译，节点名/站名/国家运营商等数据与长诊断段落英文模式保持原文。其余保持v157）。以下为v157说明——（八项：延迟分档收紧<20极佳/20–50良好/50–100一般/>100偏弱、颜色与场景评分同阈值，40ms不再称低延迟；检测页空状态值列显示—不再每行待检测；纯净度与风险分统一为风险分·越低越纯净；VPN行改名出口IP类型与顶部本机VPN状态区分；风险分旁加分档解释如低风险·住宅网络；检测结果顶部加人话总结出口位置·类型·标记项；表盘量程自适应超900扩到2000不顶格、回零恢复1000；测速完成震动一次、取消失败不震。其余保持v156）。以下为v156说明——（Mbps上下间距对等：居中于读数数字底与状态行顶之间、上下留白相等，数字与状态行位置不变；检测页DNS图标由照相机换Lucide server服务器叠层两横框，折叠行与展开头一致、图标状态色口径不变；其余保持v155）。以下为v155说明——（表盘读数数字上调、其下加灰色Mbps小字居中恒灰不随阶段染色，状态行位置不变；其余保持v154）。以下为v154说明——（合并天蓝试版v1–v13定型：天蓝配色#38BDF8/上传紫#A78BFA、背景#0B0F14卡片#141A22去绿渐变、主按钮淡底无边框、活跃卡细边框随数据色、检测页与网站测通状态色口径、图标色跟主题；指针式表盘：深蓝粗弧带底轨+起点到指针阶段色25%填充下载蓝上传紫、银白细长指针后宽前尖无尾空心小轴心抗锯齿、刻度数字贴弧统一径向全圈可读、读数去Mbps放大居中、状态行行高放松、四场景图标恒灰不染色5点表分、上次灰字提亮；平板节点胶囊与弧带间距拉开不贴。测速口径与v153真实化不变）。以下为天蓝试版v13说明——（成品级细节三处：刻度数字统一径向对齐——倒置区标签翻转180°全圈可读、0/1000不再倒置斜排，标签半径外移约4dp拉开相邻弧长间距、字号11.5→11sp右半侧100/250/500/1000不再挤，角度映射与指针指向不变；下载/上传卡「上次」灰字提亮深色#B6C2D2浅色#475569字重Normal、涨跌绿红语义色不变；表盘状态行「测速完成」行高15sp、与读数间距4→9dp不再紧贴。其余保持v12）。以下为天蓝试版v12说明——（指针按截图长短缩短、后段宽前段针尖：尖端半径内收约13dp与刻度数字内缘留约13dp间隙不压字、零位不再压到「0」，后段约6.6dp宽肩部约4dp前段渐收针尖，两边曲线平滑抗锯齿放大不毛边；角度映射、空心小轴心、弧带阶段色填充、四标恒灰保持v11）。以下为天蓝试版v11说明——（指针照截图形状精修：银白细长楔形、根部约5.2dp渐收至小圆尖贴刻度数字内侧、无尾巴，中心改空心小轴心银白圆环镂空透底与针根比例协调，边缘细描边圆角连接平滑抗锯齿放大不毛边；表盘读数去除Mbps单位、数字放大居中；粗弧带阶段色填充与四标恒灰保持v10）。以下为天蓝试版v10说明——（恢复细长指针精修：根部约4.6dp渐收至小圆尖、尖端贴刻度数字内侧、短尾配重，中心点改实心小轴心银盘+阶段色芯点与针根协调；粗弧带从起点到指针角度填阶段色alpha0.25低透明度，下载蓝、上传自然变紫，填充末端与指针同位；指针抗锯齿细描边平滑斜边放大不毛边，刻度数字统一字号同半径等距对齐，节点胶囊与表圈间距拉开；指针运动去抖与四标恒灰保持v9）。以下为天蓝试版v9说明——（指针钝尖：尖端约3.6dp宽圆钝收尾不尖、根部约10dp宽圆头收尾，中心点去除无轴心圆点；指针运动去抖：改animateFloatAsState临界阻尼1.0刚度140重定向保留速度，旧每帧重启animateTo打断速度是抖动主因，真实跟随不毛刺无过冲；四标图标恒灰不染色测完依然灰色、5点表分保持不变；表盘其余保持v8）。以下为天蓝试版v8说明——（表盘照参考图：深蓝粗弧带底轨约28dp平头收尾、无进度弧无刻度线，刻度数字贴弧带内缘沿弧切线旋转固定浅灰，银白楔形长指针根部粗圆尖端收细银白渐变不随阶段变色+小空心轴心，读数与Mbps仍在底部缺口随阶段蓝/紫，四场景图标保持v7正版表达）。以下为天蓝试版v7说明——（四场景图标恢复正版v153表达：图标中性灰白、瓶颈才轻染——>=4灰白/3琥珀/<=2红浅色加深，未测全暗alpha0.32、测速中中性半亮0.70、测完0.92；5点点亮数=分数同档色压暗，测速中流动波不变）。以下为天蓝试版v6说明——（指针式仪表盘：删进度弧/底轨/末端圆点/上次下载三角/测延迟彗星弧，刻度线与刻度数字固定灰不点亮不随阶段变色；中心楔形指针根部约3dp宽尖端收细+空心轴心圆环中心镂空透底，下载天蓝#38BDF8/上传紫#A78BFA浅色用主题加深色，测延迟指针回零保持下载蓝、完成态指下载终值蓝，指针独立弹簧阻尼1.0刚度190无过冲、由同一展示值经非线性刻度映射、减少动态快速到位；读数与Mbps等宽移表盘底部缺口随阶段蓝/紫，阶段文字合并单行在读数下方，下载完选站期指针回零、正式上传切紫200ms过渡再扫向上传值；主按钮改淡底无边框：深色#38BDF8 alpha0.16底蓝字、浅色#0284C7 alpha0.12底#0369A1字，测速中描边样式不变）。以下为天蓝试版v5说明——（活跃卡边框随数据配色一致：下载天蓝、上传紫、延迟/抖动边框跟数值状态色细线1dp极淡，无值跟主题、变档平滑过渡）。以下为天蓝试版v4说明——（只改浅色深色不动：主按钮#0284C7白字、状态绿#15803D、下载/上传卡先clip卡片shape再画背景曲线消除圆角外直角）。以下为天蓝试版v3说明——（完成态表盘数值/弧/单位统一下载结果与下载色、恢复刻度线数字已达#F1F5F9未达#64748B、上次下载三角尖端贴弧外缘指圆心、检测按钮进度填充直角矩形容器圆角裁剪、检测中文字图标#94A3B8黄色只风险、检测列表图标默认灰警告危险跟状态结果色正常绿警告黄危险红未知灰异常行8%纯色高亮、网站测通可访问✓绿文字灰常规不可访问红字8%底未知汇总灰品牌图标不改）。以下为天蓝试版v2说明——（活跃卡边框改1dp极淡细线、延迟抖动准备启动跟主题、Mbps只蓝/紫、弧渐变起点alpha0.5不发白绿、盘内状态小字提亮、刻度线全删数字低调不点亮、全状态扫残留：设置选中纯主色/记录下载图例跟主题/标题v2、按钮测速中1dp极淡细边+淡底与四卡一致）。以下为天蓝试版v1说明——（基线正版 v153，只换配色：背景#0B0F14去绿渐变、卡片#141A22描边#232B36、主色#38BDF8、上传#A78BFA、状态色仅状态、主按钮纯色测速中透明1.5dp描边、弧宽70% sweep alpha0.25→1指针不发光、刻度已达白未达#64748B、文字alpha1）。以下为v153说明——（测速真实化，真实优先：上传终值只算服务器响应确认的预热后字节、截止后等在途请求确认且分母含等待、在途缓冲与失败请求不计；抖动不剔慢样本全部相邻差平均、卡顿如实拉高；延迟复用连接免握手偏差、首样本弃作预热；下载终值截止快照实际时间窗、截止后字节不计。以下为v152说明——波纹C：历史段因果平滑保留不回改、末端三点渐入实时值、末点严格落当前值，过渡不跳不锯齿；指针弹簧放活：阻尼0.95→0.82、刚度160→320，指针跟真实采样微抖有物理感、过冲约1%不乱跳，启动/下载完回落/上传起步/完成滑回全程自然、圆心=卡片=弧同源、回落负值钳零。以下为v151说明——合并沉浸试版v1–v8定型：下载/上传整卡幕色波形顶边硬切断边幕一体限高不压字、顶部渐变溶黑底、检测页沉浸清单五项短标题靠上+类型胶囊住宅绿亮机房淡显+下卡去泄漏、IP详情与第二屏同语言精修、Lucide图标、5评分点压暗、表盘去光晕、指针弹簧物理动态启动回落上传完成全程自然。以下为沉浸试版v8说明——指针动态真实化：表盘与两卡统一弹簧阻尼0.95刚度160、重定向保留速度，启动/选站/延迟滑回0、下载完回落自然、上传从0起步、完成平滑滑回下载终值严格落定，活跃阶段圆心=卡片=弧同源。其他保持v7。以下为沉浸试版v7说明——表盘去光晕：弧轨幕色光晕层与端点呼吸晕全删，只留7.5dp细弧+端点色珠白芯，盘内径向渐变保留。其他保持v6。以下为沉浸试版v6说明——检测页一屏放下：机房行取消少一行、行高保持舒适、首卡收紧，850整页全露不被按钮切；下卡DNS/WebRTC/IPv6去泄漏只留名称；DNS/WebRTC/IPv6/IP详情图标改Lucide裸图标camera/shield/layout-grid/info去方块统一；IP详情展开A：未知去空进度条、来源药丸改淡字、分组标题降重、详情图标Lucide裸放统一绿度；第二屏A：网站测通格子去底块裸图标、去问号只留未检测、延迟提示条幕色微亮不整块黄、记录曲线幕色填充+图区限高标签不压线；清单取消机房IP行剩五项按标题短到长排Tor/VPN/代理/黑名单/风控标记，首卡类型胶囊恢复常显（住宅绿亮、机房琥珀淡显、未检测不显），详情内部不动。其他保持v5。以下为沉浸试版v5说明——顶部绿晕拉长淡出：半径1.55屏宽多停靠点平滑衰减，顶栏与页底同一圆心连续绘制、去顶栏分割线，自然溶进黑底无分界；浅色极淡续接；检测页C沉浸重做：首卡径向幕色渐变+风险环幕色光晕细弧端点收小、六小卡合并清单卡六行（Lucide裸图标route/lock/eye/server/flag/ban、已标记行幕色微亮染色不整块黄底）、删首卡机房重复药丸，语义数据遮蔽国旗不变。其他保持v4。以下为沉浸试版v4说明——四场景图标改Lucide矢量图标（globe/gamepad-2/monitor-play/video，ISC许可）统一线宽小尺寸清晰、颜色只随分数档染默认中性、裸放无框；场景5评分点缩小压暗：直径4.5→3.5dp、点亮alpha0.95→0.55、测速流动峰0.90→0.55、未亮点再压暗，图标主角点配角不抢戏，三态语义保留；其他保持v3。以下为沉浸试版v3说明——（B沉浸表盘：弧轨收细7.5dp+幕色光晕两层与四卡波形同语言、盘内极淡径向渐变中心微亮向外淡出、端点白芯收小且幽灵三角径向外移拉开不挤、刻度数字与暗轨提亮、圆心数字与Mbps收紧；表盘比例/位置、状态小字红线位、数值同源、弧刻度校准、测延迟彗星残影、四卡整卡波形均保持v2。以下为沉浸试版v2说明——去两头淡化：波形顶边硬切断铺满整卡，幕色纵向渐变加强，波纹真感靠幕色与边缘切断体现。以下为沉浸试版v1说明——下载/上传整卡背景波形、幕色加强、两端渐隐8dp。以下为正版 v150 说明（波形顶边+端部渐隐：下载/上传波形改回左右顶卡边全幅，线条与填充左右末端约16dp alpha渐隐淡出，视觉断开不连成一条、线头不生硬裁切；填充底部渐隐到0去色块感。以下为 v149 说明——四卡打磨：延迟文案与颜色统一80/200阈值（203红=延迟较高）；抖动阈值放宽20/40（16ms良好绿）；波形区加高54dp、yMax收紧、曲线抬离卡底占满高度；上次行间距拉开、波形上移上下均衡。波形贴边修：下载/上传卡波形左右各内缩14dp对齐卡内文字左距，线头线尾完整露出、填充同步收进、底部贴边保留，两卡波形隔缝断开不再连成一条。以下为 v148 说明——修波形切页消失与滑动重影：下载/上传采样曲线状态上提持有、两页预组合不回收，测完滑到检测页再滑回波形保留，重测清零不变；滑动中途不再首次组合相邻页，过渡无双份残影。以下为 v147 说明——修遮蔽出口IP假开关：检测页首卡/IP详情出口IPv4·IPv6/IPv6面板公网与IPv4出口行/判定与对比基线出口地址按开关打码，IPv4保留前两段、IPv6保留前两组，切换立即生效；复制报告保留完整；检测后首卡地球图标换出口国家国旗；删波形45%参考虚线与空态虚线底轨；测延迟扫描弧改彗星残影拖尾。以下为 v146 说明——合并曲线试版v9定型：实时波形曲线、4场景图标+5评分点三态、圆心下载大数字、状态小字表盘内圈底部、表盘放大、数值同源、弧对数校准、幽灵三角、DNS照相机图标、延迟色80/200。以下为试版v9说明——状态小字下移至表盘内圈底部0/1000刻度数字下方居中，其他保持v8。以下为试版v8说明——状态小字移入表盘内圈Mbps下方极淡居中，表盘外原行去掉、场景图标条上移收紧，表盘比例保持v7。以下为试版v7说明——表盘放大、场景5点三态、未测清旧曲线。以下为试版 v6（弧端点圆点收至与9dp弧轨同宽居中贴轨、表盘圆心上移状态小字与弧尾分离不穿字、下载/上传曲线末点严格落当前/最终展示值且阶段收尾衰减样本修剪、场景图标条测速中常显上次/中性不留空、图标下5评分点点亮数=分数、幽灵三角恒绿贴弧。以下为试版v5说明——数值同源圆心/卡片/弧同一展示值完成态吸附最终值、弧刻度段内对数插值校准、三角去绿晕底、场景评分加权对齐延迟色档、活跃卡去泛绿底、空态去蓝线残留、表盘放大间距收紧状态小字收窄。以下为试版v4说明——（完成态弧严格落最终下载值+翠绿渐变、圆心改最终下载大数字、新增4场景评分条、波形中值+滑动平均去毛刺、延迟色统一80/200、DNS泄漏行图标换照相机；最终打磨删中心脉冲环、场景图标去文字点击气泡、波形线宽1.4dp、活跃卡描边弱化非活跃0.65。以下为试版v3说明——脉冲环/幽灵三角/波形定稿A。以下为试版 v2（基线 v145；修 v1 无历史看不到曲线：下载/上传卡曲线改测速中实时采样（区间速率平滑、每150ms一点保留36点、纵轴峰值平滑扩展），测完保留本次曲线，未测速有历史显示历史、无历史极淡网格+虚线底轨；整宽平滑曲线+细网格+渐变填充，下载翠绿上传蓝紫；其余与 v145 相同。以下为试版 v1 说明——只改下载/上传卡曲线：整宽平滑曲线+细网格+曲线下渐变填充，下载翠绿上传蓝紫，空态只留虚线底轨。以下为 v145 说明——开源收尾：设置页外观/隐私/数据/关于4组真实功能；浅色顶带与空态Mbps/指针红色残留修复；黑名单已检测未查到显示未知；空态卡片不残留历史曲线。以下为 v144 说明——修IPv6泄漏面板IPv4出口错显IPv6地址：该行严格只显IPv4、出口为IPv6时显示未获取；公网IPv6标签与右侧地址第一行顶部对齐；警告状态彩色Emoji换琥珀线条警告图标。以下为 v143 说明——表盘动态优化：单条平滑主渐变弧轨+贴合弧轨中心发光端点，去多余细亮线/多层同心光圈/分段环/内弧/拖尾/指针，刻度不被压；移除表盘中央本次曲线，中央数字与完成结论留呼吸空间且结论淡入；阶段色统一——延迟琥珀、下载翠绿渐变、上传表盘与上传卡边框/图标/折线同蓝紫渐变；指针/弧轨/中央数值300ms缓动同步、扫过刻度提亮、测速中端点呼吸、阶段色300ms过渡、实时进度等宽数字防抖；下载/上传卡已出结果不再误显待测量（已完成/测量中），非活跃卡压暗回调更可读。以下为 v142 说明——四段式布局重构根治遮挡+检测页细节：顶栏与状态栏无缝统一微光、DNS解析器IPv4双列IPv6单列完整显示且抽样一台改示例解析器、检测进度内嵌按钮翠绿填充、IPv6面板本机地址结构化行+接口胶囊且删重复出口总结行、IP详情网络区同显IPv4/IPv6与IPPure走IPv6说明及风控标记+10与IP类型机房IP及风险分实心填充条、键值冒号统一与胶囊字提亮、Hero空态去留白；四段式：顶栏实色恒定高+分割线不随滚动收起、中间滚动区weight占满剩余空间下边界停在主按钮栏上方、主按钮栏与底栏各为独立实色占位行且底栏处理手势条安全区；移除浮层环境光、页底羽化与滚动渐变遮罩，不再估算paddingBottom；检测评分卡来源行空态不预留高度自适应、表盘待测光环收小且占位改细短横。测速页首屏锁定：测速页手机竖屏首屏区精确锁定视口高，表盘区权重吸收高度差——空间紧时表盘等比收缩、四卡永远锚定固定按钮上方完整露出，下一张卡恒在折叠线下不露边；不再靠 heightIn 保底与像素推算，真机视口偏矮或大字体四卡长高也不再被按钮区压出残边。以下为 v141 说明——全界面卡片阴影残留清理：删未使用的液态玻璃阴影/高光描边死代码，卡片光晕、上下羽化与呼吸染色叠层全部去掉；四卡激活、六卡、网站小卡描边改单层统一 0.5dp 细线，不再双描边或描边被底色盖出毛边；半透明卡面（顶栏齿轮、节点胶囊、六卡语义底、网站封堵底、弹窗）落成不透明实色，弹窗与根 Surface 阴影/色调高度归零；环境光收弱、浅色光晕改顶部居中并删底部两圈光斑，底栏去整块底色只留选中胶囊，页底羽化与滚动遮罩收短收淡，浅深两色卡边干净统一。以下为 v140 说明——修两页左上角裁剪残留白边：页底改全宽贴边、上下边缘羽化渐入融回顶部环境光晕，不再内缩硬切形成左上角亮边，内容边距与滑动防穿透不变；检测页首卡光晕改在描边之下绘制，左上描边不再被刷亮。以下为 v139 说明——修检测完成态 IP 详情被主按钮遮挡：首卡来源行高度常驻预留，完成态不再跳高顶出半行；六卡与泄漏/IP 详情行距收紧，完成态整页装下 IP 详情完整露出；小屏/大字体仍溢出时检测结束自动滚一小段定位到底。以下为 v138 说明——换装新图标：声波箭头图标颜色与工具翠绿统一、自适应图标背景 #0B1110；修滑动重叠：每页加不透明渐变底并裁剪到页界、主按钮改按 settledPage 切换滑动中不中途翻字，两页不再穿透叠字按钮字叠。以下为 v137 说明——收尾细节打磨：检测页未见泄漏用词统一、IPv6泄漏标题、风险分分级改低风险/中低风险/风险偏高/高风险并标风险分；测速上次变化0%改持平中性灰、去状态绿点、主按钮绿饱和收敛；网站测通未知统一琥珀、不可访问玻璃红底细描边；记录数值单位间距统一、折线低峰值动态纵轴且峰值标签避网格线；滚动底部留白、主按钮上方渐变遮罩、顶栏滚动细分割线；逻辑不变。以下为 v136 说明——完整UI改版、表盘不动：深空暗色渐变+顶部翠绿微光、卡片细描边、两页主按钮统一底栏上方48dp圆角16三态、底栏轻量图标胶囊、节点胶囊居中常显、四卡收紧88/80dp卡底折线与时钟/波形图标、检测页Hero评分环说明（分数越低越纯净不反转）、六宫格纯中文命名待检测、四项合并单卡分割线、WebRTC盾牌/IPv6网格图标、顶栏本机VPN已连接；功能逻辑不变。以下为 v135 说明——表盘借 nPerf 光晕刻度思路：刻度逐根点亮带光晕、内弧光珠、细指针，尺寸布局冻结；整体配色深青薄荷：深色底 #062B2E、卡 #0B3D40、主色下载 #3DFFB8、上传 #38D6E8，浅色独立设计底 #EFFAF6 白卡深青字主色压深；名称图标功能不变。以下为 v134 说明——断开测速与检测页首卡关联：测速 startTest 不再 fetchIp，只点开始检测才查 IP；顶栏 VPN 状态行字体 14→12sp。以下为 v133 说明——DNS 检测修 fake-ip 冲突：bash.ws 子域名改 TXT 原始查询绕过 fake-ip 拦截、整轮为空换新 ID 重测、失败兜底 dnsleak.dev；六卡与首卡间距与下方一致：六卡首行去掉叠加的顶距，外层列距 CardGap 即为首卡到六卡间距，与六卡行距及下方卡距统一 6dp。以下为 v132 说明——六卡未测前参考首页四卡改白卡面、撤掉 v131 加的边框，浅色未知态不再灰绿看不清，已标记/未标记语义色保留；检测页遮挡改整体上移：卡片大小不变，收顶栏与按钮区空档、进度条收进按钮下方间隙不再预留撑高，内容整体上移约34dp，检测后 IP 详情完整露出不被按钮压；滑动过渡修重叠穿透：撤两页缩放半透明淡入、页与按钮区裁剪到界、检测按钮常驻组合随滑动淡入不中途突然出现、顶栏收放改 settledPage、底栏选中色只归一侧且撤选中放大，滑动中不再两页叠字与选中态叠。以下为 v131 说明——修检测页遮挡与六卡顺序：检测中进度条高度常驻预留、按钮区预留高同步加大，按钮不再压住 IP 详情卡只露上半截，布局不跳；六卡恢复固定原顺序代理/VPN/Tor/机房/blackbox/黑名单，不再按已标记排序把 blackbox 顶到第一；浅色六卡底色加深并加语义色描边，与浅背景区分。以下为 v130 说明——顶栏改版测速/检测通用：去掉单独网络状态卡片与🙈表情，标题区两行——第一行 FreePing+标准线性齿轮（24dp，线宽同底栏），第二行 14sp 灰白小字只显示网络状态不显示检测/测速结果，圆点 VPN 已开绿、未开灰、无网红；标题区上下内边距各 12dp、与第一块内容留 16dp，下方内容上移填补原状态卡；页面滚动时标题区收成一行只留 FreePing+设置，背景半透明深色；出口 IP 显示放检测页首卡与 IP 详情，顶栏不放；顶栏与手机状态栏分界线取消（状态栏透明、背景延展过渡），底栏不动。以下为 v129 说明——顶栏复制按钮取消，小猴子保留；IP 详情行改与 DNS/WebRTC/IPv6 三行同图形：圆形图标底+标题+右侧箭头，空态不显示「未检测」，检测后运营商·ASN 保留。以下为 v128 说明——代理测速无胶囊底只灰字显示，只在测速进行时出现，静止/完成淡出消失，行高占位保留布局不跳动。以下为 v127 说明——未检测空态语义修正：首卡左上与 IP 详情显示「未检测」、两页共用顶栏不显示「获取中…/检测中…」、主页网站测通空态显示「未检测」，检测进行中才显示查询/获取中；「暂无分数」只留环下一处，环内不再重复；「本次曲线」文字与折线波峰固定 8dp 间距，波峰最高不碰字。以下为 v126 说明——关闭首卡自动检测：打开 app/进检测页不自动 fetchIp，只点开始检测按钮才检测；顶栏状态与记录刷新保留。以下为 v125 说明——修可展开卡按压内卡边：网站测通/测速记录/DNS·WebRTC·IPv6三行/IP详情全部可点击展开卡，卡头贴齐卡边、水波裁剪到卡片圆角（折叠四角、展开上两角），不再透出内缩直角矩形；解析器列表/技术详情等子行水波同样裁圆角。以下为 v124 说明——首卡圆圈撤回正式版修改前 v121 状态，v122/v123 圆圈改动全部撤回，其余保持 v121。以下为 v121 说明——IP详情类型行图标随值变：住宅房子、机房服务器，商用大楼、移动波纹、VPN锁、Tor眼睛、未知仪表；本地估算房子换计算器，proxycheck盾牌换放大镜检查，与底栏检测盾牌不重复。以下为 v120 说明——六卡 VPN 小卡小字「数据库未识别为 VPN」删除，移入 IP 详情展开区「类型」组显示，语义保留。以下为 v119 说明——六卡「黑名单」小旗换禁止名单图标（名单文档+禁止圆斜线），与 blackbox 小旗不重复，blackbox 不动；三条泄露行标题去「泄露」二字，只留 DNS / WebRTC / IPv6。以下为 v118 说明——六卡「代理 Proxy」小盾牌换绕路转发图标（虚线弯路+两端点），与底栏「检测」盾牌不重复，底栏不动。以下为 v117 说明——首卡「出口IP（经代理）」标签整行删除。以下为 v116 说明——检测页删「泄露检测」标题行，三条泄露行保留；首卡保持 v115 原样，右上角复制图标取消，出口IP行只留标签不显示IP数字，顶栏状态卡复制图标调小，「什么是泄露」整卡删除。以下为 v115 说明——修 v114 滑动闪退：底栏按钮区高度插值在两 Tab 下数组越界，改线性插值。以下为 v114 说明——大整合：IP信息+泄露检测合并为「IP 与安全」单页，底栏精简2 Tab（测速/IP与安全）；单页纵向滚动：IP纯净度概览（复制报告精简为概览卡右上角图标）→风险标记2×3网格压矮→泄露检测区（标题+DNS/WebRTC/IPv6三条紧凑可展开行默认收起，DNS展开按国家+ASN分组双列纯IP网格，什么是泄露入口）→IP详情；底部通栏单主按钮开始/重新检测同时刷新IP与三项泄露，移除双按钮。以下为 v113 说明——表盘内「本次曲线」折线收窄至内圆直径约一半、左右居中，两端与刻度0/1000各留空隙不触碰；文字与折线整体上移8dp，保持间距互不压线，测试中与完成态同位。以下为 v112 说明——修测试中「本次曲线」被绿折线遮挡穿字：仅测试中折线下移14dp、标签上移12dp，合计拉开26dp；完成态保持 v111 原样不破坏；IP页六卡上方标题行整行删除，综合风险分下方黄字「未上黑名单，但已被识别为机房/代理类 IP」删除（灰字来源行保留），「数据库位置，仅供参考」与「综合风险分 · 越低越好 ?」两行全删。以下为 v111 说明——测完黄色提示条移出首屏四卡、放折叠线下方与测速记录相邻，出现不再顶动首屏布局与顶部节点胶囊；文案精简单行「延迟偏高，可关闭代理后对比测速」；表盘折线下移收高，与「本次曲线」文字留足间距不穿字。以下为 v110 说明——修四卡下方仍露细边：改确定性布局：首屏区高度钉死为视口高、权重填充把四卡底边钉在底栏上方，下一张卡完全在折叠线下，任何高度都不露边，不再靠推算公式。以下为 v109 说明——四卡再下移 22dp。以下为 v108 说明——撤回 v103 基线再改：v104–v107 的表盘收缩/记录上移/按钮腾位/表盘上移全部撤销，回到 v103 布局；只改一处——竖屏测速页四卡整体下移，首屏完整露到四卡为止，下方网站测通与测速记录推到折叠线下不露边、不被底栏压半截，滚动查看；下移量按视口高动态计算，真机高度不同也成立，大字体自动扣减；表盘尺寸恒定、按钮与底栏按 v103 原样；IP 页风险标记六卡去掉外层大框，六卡直接放、标题行保留；泄露页「什么是泄露」卡改默认收起只露标题行，点开展开全文。以下为 v103 说明——修字体缩放裁数值：测速记录小数/延迟在平板大字体下被固定列宽裁掉，现列宽随缩放长、整行超宽字号等比缩小兜底，数值完整；卡片间隙全界面统一 6dp 细缝，六卡/四卡/网站网格横竖同距、等宽等高，外角圆弧内角四方拼合成整块；网站测通补 Instagram 与 Reddit，14→16 项补满 4×4。以下为 v102 说明——小屏不横屏、大屏横屏自适应：手机锁竖屏，平板可横竖旋转进横屏布局；旋转不重建页面，测速状态不丢。以下为 v101 说明——修复横屏不生效：删除竖屏锁定，手机和平板旋转即可进入横屏布局。以下为 v100 说明——横屏适配：平板/手机横屏测速页左右分栏，左芯片+表盘+按钮、右四卡+网站测通+测速记录可滚动，表盘按高度缩放不截断；IP 页与泄露页横屏限宽 800dp 居中不拉伸，底栏横屏限宽居中；竖屏布局冻结不变。以下为 v99 说明——泄露页对比改版：删总结下方「对比：代理开 vs 代理关」药丸，对比并入 DNS/WebRTC/IPv6 每张卡展开区多一行对侧基线（代理开时显示代理关基线、代理关时显示代理开对比），无基线数据不显示，状态不再与卡片重复；盾牌下总结结论行删除（与三卡重复），只留检测中/待检测/部分完成的进度小字。以下为 v98 说明——合并字号试版 v1–v6 全部改动：全界面字号字阶统一、卡标题同号、展开不跳字号；网站测通删重复徽章汇总分段点亮；删顶部提示行保大表盘、中心结论 15sp、本次曲线下挪、涨幅超 300% 改差值；测速记录去卡片胶囊化、上传浅紫蓝、折线去填充 Y 轴去 50、延迟抖动按主页面阈值着色，记录列表日期灰与节点同色、下载上传各带 Mbps 小数点对齐；DNS 解析器表格每行国旗 IP+运营商靠右、删地区列、IPv6 间距拉开、国内警告行红色置顶、概要右对齐。以下为 v97 说明——只改上传态顶部环境暗光：橄榄绿随上传切换极淡靛灰蓝、900ms 与表盘同速渐变，下载态保持绿；其他全不动。以下为 v96 说明——上传主色换浅紫蓝，表盘指针/曲线/上传卡同步，与偏高黄/较差红分开；激活卡改暗底+1dp亮色描边+10%微染色，不整块实色；停止按钮深炭灰底+红字红点；图标换绿到浅紫蓝声波图，与下载绿/上传浅紫蓝呼应，居中裁剪入圆形安全区；比例布局全不动。以下为 v95 说明——换声波箭头图标，主体居中裁剪；界面比例布局全不动。以下为 v94 说明——按键去玻璃边缘改实色，主按钮深绿实色渐变、次级按钮实色卡面、停止态实色浅红/暗红；比例布局表盘卡片全不动。以下为 v93 说明——三页卡片去玻璃改实色卡面，卡片边缘不再透色折射；比例大小布局表盘按钮全不动。以下为 v92 说明——底栏选中态改深绿实底融进墨绿页，不再暖灰褐跑色；IP 信息图标放大与测速/泄露视觉统一尺寸；去掉导航栏外边框，IP/泄露页按钮与导航不再叠成两条厚块。以下为 v91 说明——大盾牌勾去除只留波纹变色；泄露展开图标与未展开一致26dp类型图标只变色，检测中不变成省略号、泄露不变成感叹号；说明卡底垫修完整露出；风险分三行图标颜色与分数一致；主页表盘下载测完选站阶段指针自然回位停顿、颜色绿到浅紫蓝900ms渐变、上传从0对应起步；四卡下载/上传/延迟/抖动与表盘同步真实值不滞后。以下为 v90 说明——图标改：大盾牌原暗色波纹保留只变色，待检测灰盾、未发现泄露主页绿、有泄露琥珀、检测中琥珀，不换图形不加新动画；三行卡片绿勾换各自类型图标 DNS 地球/WebRTC 摄像头/IPv6，图标与右侧文字同色随真实结果（未见泄露绿、需留意/检测中琥珀、泄露红、未检测灰）；IP 详情风险分三行小图标不再重复，IPPure 地球/proxycheck 盾牌/本地估算房子，结构仍一致。以下为 v89 说明——综合分改三家算术平均，缺源按可用家数平均，问号与复制报告同公式手算对得上；有机房标记时评语最高只显示一般，环色黄绿偏黄与结论一致；来源行换行完整显示；地名去重如新加坡不再重复；测速页按钮上移约40px上下均衡。以下为 v88 说明——修 v87 两处：VPN 卡小字「数据库未识别为 VPN」被裁——六卡50→56dp、行高收紧，环高110→102dp 与行距让位，IP 详情标题首屏仍完整露出；圆环下评语恢复，机房/blackbox 时也显示纯净/一般/高危；有标记低分环色绿黄之间收到不偏黄。交付前按手机尺寸渲染预览截图逐项核对裁切/遮挡/评语/颜色。以下为 v87 说明——IP 页遮挡根治：主卡两行灰字并一行、圆环高120→110dp、风险六卡54→50dp、主卡与风险卡内边距收1dp，IP 详情标题首屏完整露出不被按钮区裁半截，展开后来源行完整露出；详情风险分进度条改三线式与圆环一致，中间主线亮两边细线暗白芯压主线弧端小光珠，长度=风险分颜色阈值不变；右边分数改细体。以下为 v86 说明——IP 页收尾：详情展开等内容高度稳定后再自动滚到底，底部余量加大，来源行完整露出不被复制报告/刷新按钮压半截，来源列全六源含失败的 IPPure；主卡报错收一行灰字「综合分基于N个来源（IPPure暂不可用）」，失败原因放详情 IPPure 未知行下；机房定位加小字「数据库位置，仅供参考」；结论句改「未上黑名单，但已被识别为机房/代理类 IP」对上机房+blackbox 两黄标记，圆环保留不改光谱条；本地估算进度条下常显加分明细，原始数据行收进复制报告。以下为 v85 说明——IP 详情评分区三家口径一致：标题「风险分 · 越低越好」只写一次；本地估算改风险分，基础 0 分按标记加分（机房+30、代理+35、VPN+25、Tor+45、黑名单+40、滥用标记+20、blackbox+10，无标记 0/100），算法点开列每项；三行同结构同中性图标，右「分数/100 · 评语」，评语颜色统一 0–30 纯净绿/30–60 一般黄/60–100 高危红，条长=风险分；综合分改三家加权平均 IPPure×2+proxycheck×1+本地估算×1，问号说明与三行对得上，主卡评语不再「极度纯净」；类型统一只用「住宅」，徽章与详情一致；详情展开自动滚到底，来源行不被按钮压。以下为 v84 说明——IP 页下方遮挡修：卡间/圆环高/风险六卡高/详情卡内边距收紧，IP 详情行首屏完整露出不被复制报告/刷新按钮压；综合分圆环去掉外延刻度，显示条改三线原理参考主页表盘——中间主线亮、两边细线暗，弧长仍按分数/100、颜色随分数柔和变化、光珠在弧端、分数居中。以下为 v83 说明——IP 页综合分圆环改方案三：整圆环 360°、弧从顶部顺时针按综合分比例、弧端光珠白芯、外圈窄刻度环贴近主环、短细刻度点亮随弧、分数居中加 /100；弧长与刻度点亮长度=分数/100整圆比例、光珠在弧端，色彩随分数0–30绿/30–60黄/60+红柔和版，刷新动画到新分数，环放大保持；颜色控制不用饱和亮黄绿，沿用现有柔和色与结论句同源，发光克制，浅深两色。以下为 v82 说明——泄露检测中状态色改用第一页上传琥珀（深#FFA726/浅#B45309）：盾牌、检测中文字、三卡检测中、进度条统一琥珀，不再青色；IP 页综合分圆环改与第一页仪表同语言：270°细弧轨道、虚线外圈、分段环、刻度、三条细线、光珠标记，分数色与结论一致；顺手修泄露检测中 IPv6 出口行仍露（只检测完成后详情露）、说明卡 DoH 行被按钮压（雷达与说明卡压缩）；IP 圆环放大、主卡出口 IP/地区/综合风险分等字迹按比例缩小，风险标记卡行距与六卡高度收紧，卡底完整露出不与复制报告/刷新按钮重叠。以下为 v81 说明——修 IP 页风险六卡高度不一致：六卡固定同高，VPN 小字保留不撑高，图标统一对齐；其他不动。以下为 v80 说明——泄露页下方布局收拾：代理提示与 DoH 一行并进「什么是泄露」说明卡，IPv6 出口行收进检测后详情，三卡内边距收紧同高对齐；其他页、判定、语义不动。以下为 v79 说明——v76 定版 + 两处语义修改：IP 主卡地区上方加出口 IP 行，标经代理/直连真实出口，默认遮蔽并与顶部猴子联动记住状态；删圆环内「机房 IP」，与右上角机房标签不重复。以下为 v76 说明——修 DNS 判定跳变：没基线也没见国内解析器判绿色「未见泄露」；国内/基线解析器占多数才直接判泄露，少数台命中复测一轮再现才判，抽样偶发不翻转；基线取出现最多的运营商不被随机首台覆盖；修复建议只在真泄露时出现）
 
 检测结论：首卡结论由 IPPure 评分与风险标记共同生成，优先级真黑名单（仅此橙红）> 代理/VPN/Tor > 机房（黄）> 评分≤20 适合日常使用（绿）；blackbox 标记本身即识别为机房/代理，结论写未上黑名单但已被识别。风险清单五项（Tor/出口 IP 类型/代理/黑名单/风控标记），出口类型以首卡胶囊显示（住宅/机房等）；黑名单走公开 DNSBL（SpamCop/Barracuda/PSBL/blocklist.de）经 DoH 真查并显示命中源数，任一源命中=已标记，至少两源未命中=未标记，查不到=未知不假判；blackbox 来自 blackbox.ipinfo.app，Y 表示代理/机房标记、不是黑名单，同样显示源数。住宅/广播/机房分类：机房/住宅是类型、广播是属性，冲突以 IPPure 为准。风险分越低越纯净，综合分三家算术平均（缺源按可用家数平均），首卡有人话总结（出口位置·类型·标记）与分档解释，详情三行同口径。
 
@@ -3503,7 +3523,7 @@ const val SETTINGS = """版本：FreePing v165（发布前三修：关闭应用�
 
 测速节点：智能选站并行探速选最快——开代理在 Cloudflare/Clouvider/Sharktech 等站中选，关代理测本地宽带（清华 TUNA/腾讯云/阿里云/华为云/南大镜像等国内站）；正式测报错或明显变慢自动切下一名；上次好站缓存优先短验，界面标注实际选用站与单/多线程。
 
-口径：真实优先，不做欢乐表。延迟多次 HEAD 取中位数（首样本弃作预热、复用连接）；抖动为相邻延迟差的平均、不剔慢样本，卡顿如实拉高。默认动态多路对齐主流工具：下载 4 路起步、单路还快就加路最高 12 路，上传 4 路起步按速度阶梯扩 6/8 路；设置可开单线程模式（下载/上传各 1 路，看单连接日常速度，历史与好站缓存单/多路分开）。上传终值只算服务器确认的预热后字节（含等待在途确认的时间），下载按实际时间窗，速度=实际字节×8÷时间，无系数、不取峰值。
+口径：真实优先，不做欢乐表。延迟多次 HEAD 取中位数（首样本弃作预热、复用连接）；抖动为相邻延迟差的平均、不剔慢样本，卡顿如实拉高。默认动态多线对齐主流工具：下载 4 线起步、单线还快就加线最高 12 线，上传 4 线起步按速度阶梯扩 6/8 线；设置可开单线程模式（下载/上传各 1 线，看单连接日常速度，历史与好站缓存单/多线分开）。上传终值只算服务器确认的预热后字节（含等待在途确认的时间），下载按实际时间窗，速度=实际字节×8÷时间，无系数、不取峰值。
 
 IP 信息：IPPure 分数来自 my.ippure.com 公开接口（越低越纯净，只能查自身出口，IPv6 无分）；本地估算为本机按标记加分的风险分（基础 0 分：机房+30、代理+35、VPN+25、Tor+45、黑名单+40、滥用标记+20、blackbox+10，无标记 0/100），与外部源同口径并入综合。网站测通 16 项在测速页：从当前出口真发请求到 ChatGPT/Claude/Gemini/Netflix/YouTube/PipePipe/Spotify/Prime Video/TikTok/Google/Wikipedia/Steam/X/Telegram/Instagram/Reddit，逐项显示可访问/不可访问/未知并标经代理或直连；只认明确标记判封堵，403/429 人机墙判未知不硬凑；YouTube 为官方口径，PipePipe 为播放级真取流检测，证据不足判未知。
 

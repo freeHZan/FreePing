@@ -11,7 +11,7 @@ Android 测速与 IP / 泄漏检测工具（Kotlin Compose + Java 引擎），�
 - 出口 IP 风险分与标记（黑名单/风控按真实源数）、DNS/WebRTC/IPv6 泄漏检测、IP 详情、网站测通 16 项、测速记录
 - 外观四档（跟随/浅色/深色/纯黑 AMOLED 特调）、中英双语；检测只在点击按钮时联网，打开不自动检测
 - 出口 IP 默认遮蔽；应用数据不参与系统备份
-- 当前版本 v165（versionCode 165）
+- 当前版本 v173（versionCode 173）
 
 ## 构建
 需要 JDK 17、Android SDK 35。用 Android Studio 打开本目录，或配置 Gradle 后运行 `gradle assembleDebug`。

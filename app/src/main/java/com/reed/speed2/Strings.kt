@@ -20,7 +20,7 @@ object S {
     val resolversUnit get() = tr(" 台", " resolvers")
     val checkDetails get() = tr(" 检测详情", " check details")
     val threePending get() = tr("3 项待检测", "3 checks pending")
-    val aboutLine get() = tr("FreePing v165 · 测速与 IP/泄漏检测。检测只在点击按钮时联网，结果为各数据源当次返回。", "FreePing v165 · speed test and IP/leak checks. Network is used only when you tap a button; results come from each data source at that moment.")
+    val aboutLine get() = tr("FreePing v173 · 测速与 IP/泄漏检测。检测只在点击按钮时联网，结果为各数据源当次返回。", "FreePing v173 · speed test and IP/leak checks. Network is used only when you tap a button; results come from each data source at that moment.")
     val ipType get() = tr("IP 类型", "IP type")
     val ipDetails get() = tr("IP 详情", "IP details")
     val ippureV6 get() = tr("IPPure 请求走 IPv6，暂不支持评分", "IPPure request went over IPv6; scoring not supported")
@@ -50,7 +50,7 @@ object S {
     val about get() = tr("关于", "About")
     val ready get() = tr("准备就绪", "Ready")
     val exitIpPending get() = tr("出口 IP 待检测", "Exit IP not checked yet")
-    val exitIpType get() = tr("出口 IP 类型", "Exit IP type")
+    val exitIpType get() = tr("出口 VPN", "Exit VPN") // v172 行名名实相符：查的是出口VPN识别标记，非IP类型（机房/住宅见首卡胶囊）
     val exitIpv4 get() = tr("出口 IPv4", "Exit IPv4")
     val exitIpv6 get() = tr("出口 IPv6", "Exit IPv6")
     val exitLocUnknown get() = tr("出口位置未知", "Exit location unknown")
@@ -137,7 +137,7 @@ object S {
     val gotIt get() = tr("知道了", "Got it")
     val sampleResolver get() = tr("示例解析器", "Sample resolver")
     val mobileFull get() = tr("移动网络（Mobile）", "Mobile")
-    val stabilityGood get() = tr("稳定性良好", "Good stability")
+    val stabilityGood get() = tr("稳定性良好", "Stable")
     val algoBase get() = tr("算法：基础 0 分 · 无加分项", "Algorithm: base 0 · no added points")
     val typeGroup get() = tr("类型", "Type")
     val system get() = tr("系统", "Auto")
@@ -171,8 +171,9 @@ object S {
     val riskFlags get() = tr("风控标记", "Risk flags")
     val riskFlagsPlus10 get() = tr("风控标记 +10", "risk flags +10")
     val riskHighish get() = tr("风险偏高", "Elevated risk")
-    val riskScore get() = tr("风险分", "Risk score")
+    val riskScore get() = tr("风险分", "Risk") // v169 环内专用，英文改短留边距（8sp仍贴弧端圆点）
     val riskScoreLower get() = tr("风险分 · 越低越纯净", "Risk score · lower is cleaner")
+    val tapCheckExitRisk get() = tr("点开始检测查看出口与风险", "Tap Start check to see exit and risk") // v168 空态占位
     val riskScorePending get() = tr("风险分待评估", "Risk score pending")
     val riskScoreExplain get() = tr("风险分越低越纯净、越接近真实住宅网络", "Lower risk score = cleaner, closer to a real residential network")
     val riskHigh get() = tr("高风险", "High risk")
@@ -194,15 +195,15 @@ object S {
     val resolversFound get() = tr("检测到解析器", "Resolvers found")
     // v159 设置页说明段落英文版（与 SETTINGS 中文段落同序同数，英文模式整段替换不再残留中文）
     val settingsParasEn: List<Pair<String, String>> get() = listOf(
-        "Verdict" to "The verdict on the check page combines the IPPure score with risk flags. Priority: true blacklist (orange-red only here) > proxy/VPN/Tor > datacenter (yellow) > a score of 20 or below means suitable for daily use (green). A blackbox flag itself means identified as proxy/datacenter, so the verdict says not blacklisted but identified as such. Five risk rows (Tor/exit IP type/proxy/blacklist/risk flags); exit type shows as a capsule on the top card. Blacklist is checked live against public DNSBLs (SpamCop/Barracuda/PSBL/blocklist.de) over DoH with hit counts over sources actually checked: any hit = flagged, at least two clear = not flagged, unchecked = unknown, never guessed. Blackbox (blackbox.ipinfo.app) Y means proxy/datacenter-like, not blacklisted. Datacenter/residential is the type, broadcast is an attribute; on conflict IPPure wins. Lower risk score is cleaner; the composite averages the available sources, with a plain-language summary and grade explanation on the top card.",
+        "Verdict" to "The verdict on the check page combines the IPPure score with risk flags. Priority: true blacklist (orange-red only here) > proxy/VPN/Tor > datacenter (yellow) > a score of 20 or below means suitable for daily use (green). A blackbox flag itself means identified as proxy/datacenter, so the verdict says not blacklisted but identified as such. Five risk rows (Tor/exit IP type/proxy/blacklist/risk flags); exit type shows as a capsule on the top card. Blacklist is checked live against public DNSBLs (SpamCop/Barracuda/PSBL/blocklist.de) over DoH with hit counts over sources actually checked: any hit = flagged, at least two clear = not flagged, unchecked = unknown, never guessed. Blackbox (blackbox.ipinfo.app) Y means proxy/datacenter-like, not blacklisted. Datacenter/residential is the type, broadcast is an attribute; on conflict IPPure wins. Lower risk score is cleaner; the composite averages the available sources, with a plain-language summary and grade explanation on the top card. The Exit VPN row shows whether databases flag the exit as a VPN; datacenter/residential type is the badge on the top card.",
         "Leak semantics" to "DNS/WebRTC/IPv6 rows show an em dash and neutral grey icons before checking \u2014 never dressed up as safe. While checking they show progress, then turn by result (no leak seen / warning / leak / cannot tell). Each finished check is saved by proxy on/off, and the other side appears as a baseline row inside each expanded card (status and key IP, masked per the privacy switch); no other-side data, no row. Clearing baselines in Settings removes it immediately.",
         "Thresholds" to "Latency: <20ms excellent, 20\u201350ms good, 50\u2013100ms fair, >100ms weak; the gauge status line and latency card share one threshold function and colour follows the grade. Jitter: <20ms good, 20\u201340ms high, >40ms poor.",
         "One value" to "Gauge reading, pointer position and the download/upload cards always show the same value, during and after a test. The whole-card waveforms are real samples (smoothed, last point on the current/final value), kept after finishing and across page swipes.",
-        "Interface" to "Sky-blue theme (primary #38BDF8, upload purple #A78BFA, background #0B0F14, solid cards #141A22 with fine outlines \u2014 no glass refraction). Two pages (Speed / Check); main button is a faint tint with no border; the active card outline follows its data colour. Scenario icons stay grey with five score dots (dark before, flowing during, lit after). Site reachability covers 16 sites; history keeps the last 10 tests. Launcher icon is a white arrow on blue.",
+        "Interface" to "Sky-blue theme (primary #38BDF8, upload purple #A78BFA, background #0B0F14, solid cards #141A22 with fine outlines \u2014 no glass refraction). Two pages (Speed / Check); main button is a faint tint with no border; the active card outline follows its data colour. Scenario icons stay grey with five score dots (dark before, flowing during, lit after). Site reachability covers 16 sites in a compact card; history keeps the last 10 tests, with Ping/Jitter labels sized to fit. The server capsule uses a map-pin icon. Launcher icon is a white arrow on blue.",
         "Buttons" to "The main button is full width on both pages in its own row above the tab bar \u2014 reachable without scrolling, never covering content. History and site reachability expand/collapse by tapping the card. One vibration when a test completes; none on cancel or failure.",
-        "Gauge" to "Pointer gauge: deep-blue thick arc track, filled from the start to the pointer in phase colour (blue download, purple upload); silver pointer wide at the back, pointed at the front, hollow hub; tick labels radial and readable all around. Reading is large and centred with a small grey Mbps under it. Range adapts: past 900 the scale expands to 2000, back to 1000 at zero. The pointer springs after real samples; centre, cards and arc share one value. With system reduce-motion on, decorative animation stops and only real data moves.",
+        "Gauge" to "Pointer gauge: deep-blue thick arc track, filled from the start to the pointer in phase colour (blue download, purple upload); silver pointer wide at the back, pointed at the front, hollow hub; tick labels radial and readable all around. Reading is large and centred with a small grey Mbps under it. Range adapts: past 900 the scale expands to 2000, back to 1000 at zero. The pointer springs after real samples; centre, cards and arc share one value. Tapping a scene icon shows a bubble with its grade word (e.g. Video 4/5 · 4K · Download 113.9 Mbps · Jitter 31 ms). With system reduce-motion on, decorative animation stops and only real data moves.",
         "Appearance & language" to "Settings: appearance Auto / Light / Dark / pure Black (AMOLED) and language Auto / Chinese / English, applied instantly and remembered. Pure black is tuned for AMOLED: #000000 background with pixels off, near-black surface steps, off-white text against halation, primary and status colours desaturated about a tenth.",
-        "Test servers" to "Smart server selection probes in parallel and picks the fastest: with a proxy on, among Cloudflare/Clouvider/Sharktech and similar; with it off, your local broadband via domestic mirrors (Tsinghua TUNA, Tencent/Alibaba/Huawei Cloud, NJU and more). If the formal test errors or slows badly it switches to the next server; the last good server is cached and re-checked first. The capsule names the actual server and single/multi-stream mode.",
+        "Test servers" to "Smart server selection probes in parallel and picks the fastest: with a proxy on, among Cloudflare/Clouvider/Sharktech and similar; with it off, your local broadband via domestic mirrors (Tsinghua TUNA, Tencent/Alibaba/Huawei Cloud, NJU and more). If the formal test errors or slows badly it switches to the next server; the last good server is cached and re-checked first. The capsule names the actual server and single/multi-stream mode (no numbers).",
         "Method" to "Realness over looks: no inflated numbers. Latency is the median of repeated HEAD requests (first sample discarded as warm-up, connection reused); jitter is the mean of adjacent differences with slow samples kept, so stalls count. Default dynamic multi-stream like mainstream tools: download starts at 4 streams and adds up to 12 while one stream is still fast, upload starts at 4 and steps up to 6/8 with speed. Single-thread mode in Settings runs 1 stream each way for single-connection speed, with history and server cache kept separate per mode. Upload counts only server-confirmed bytes after warm-up including the wait for in-flight requests; download uses the actual time window. Speed = bytes x 8 / time, no coefficients, no peak picking.",
         "IP information" to "The IPPure score is from the public my.ippure.com API (lower is cleaner; it can only score your own exit, IPv6 gets no score). The local estimate is an on-device risk score from flags (base 0: datacenter +30, proxy +35, VPN +25, Tor +45, blacklist +40, abuse flag +20, blackbox +10; no flags = 0/100), combined with the external sources on the same scale. Site reachability (16 sites, speed page) sends real requests from the current exit to ChatGPT/Claude/Gemini/Netflix/YouTube/PipePipe/Spotify/Prime Video/TikTok/Google/Wikipedia/Steam/X/Telegram/Instagram/Reddit, showing reachable/unreachable/unknown and via proxy or direct; only explicit markers count as blocked, 403/429 bot walls stay unknown. YouTube uses the official route; PipePipe is a playback-level fetch test, unknown when evidence is short.",
         "Leak checks" to "DNS is really tested with bash.ws random subdomains over raw TXT queries (bypassing fake-ip), judged against the real-ISP baseline saved with the proxy off: no baseline and no domestic resolvers = no leak seen; domestic/baseline resolvers in the majority = leak; a minority hit must reappear on retest. WebRTC collects ICE candidates in an embedded WebView plus native STUN; local interfaces are reference only, not exposure, and in-app results may differ from a browser. IPv6 first checks local global addresses: none = no leak seen; present but unreachable = blocked by proxy; exit not via the proxy = leak. Network is used only when you tap a button; nothing auto-checks on open. Exit IP is masked by default (Settings can turn it off), and app data is excluded from system backup.",
@@ -232,7 +233,7 @@ private val ENGINE_FRAG = listOf(
     "无连接" to "No connection", "网络检测中…" to "Checking network…",
     "测速中… · 取消" to "Testing… · Cancel", "测速中" to "Testing",
     "测下载中" to "Testing download", "测上传中" to "Testing upload",
-    "单线程" to "single-thread",
+    "单线程" to "single-thread", "多线程" to "multi-thread",
     "正在测下载" to "Testing download", "正在测上传" to "Testing upload",
     "智能选站" to "smart server", "选站中" to "selecting server", "选站" to "server selection",
     "下载站" to "download server", "上传站" to "upload server",
